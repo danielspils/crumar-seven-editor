@@ -180,3 +180,133 @@ test('a PACKAGED build is unaffected by the flag being absent', () => {
   const { t } = fresh({ now: at('2026-08-25T09:00:00'), packaged: true, env: {} });
   assert.strictEqual(t.decide('1.5.3').ping, true);
 });
+
+// ── Counting a NEW INSTALL once, and only once ──────────────────────────
+//
+// A separate field from `lastPing`, because `setEnabled(false)` deliberately
+// clears `lastPing` so a stale date cannot skip a day on re-enable. That makes
+// `lastPing` unusable as "have we counted this install" — see the note in
+// src/telemetry.js.
+
+test('a fresh install reports first:true, exactly once', () => {
+  const { dir, t } = fresh({ now: at('2026-11-25T09:00:00') });
+  const d = t.decide('1.5.7');
+  assert.strictEqual(d.ping, true);
+  assert.strictEqual(d.first, true, 'nothing on disk is a new install');
+
+  t.recordPing(d.day, { first: d.first });
+
+  // Same day: not due at all.
+  assert.strictEqual(t.decide('1.5.7').ping, false);
+
+  // Next day, same install directory: due again, and no longer new.
+  const tomorrow = new Telemetry(dir, { now: at('2026-11-26T09:00:00') });
+  const d2 = tomorrow.decide('1.5.7');
+  assert.strictEqual(d2.ping, true, 'still checks in daily');
+  assert.strictEqual(d2.first, false, 'but is never new again');
+});
+
+test('AN EXISTING USER IS NOT A NEW INSTALL — the whole point of the release', () => {
+  // Every file written before this change has a lastPing and no
+  // installCounted. If that did not count as already-counted, shipping this
+  // would report the entire existing user base as new installs.
+  const { dir, t } = fresh({ now: at('2026-11-25T09:00:00') });
+  fs.writeFileSync(path.join(dir, 'telemetry.json'),
+    JSON.stringify({ enabled: true, lastPing: '2026-11-24' }));
+  assert.strictEqual(t.read().installCounted, true,
+    'a file with a lastPing has demonstrably pinged before');
+  const d = t.decide('1.5.7');
+  assert.strictEqual(d.ping, true, 'still due today');
+  assert.strictEqual(d.first, false, 'and must never be reported as new');
+});
+
+test('installCounted SURVIVES THE TOGGLE IN BOTH DIRECTIONS', () => {
+  // Asserted at each step, not just across the round trip: a bug that dropped
+  // the field on the way OUT and restored it on the way back IN would pass a
+  // test that only looked at the end.
+  const { t } = fresh({ now: at('2026-11-25T09:00:00') });
+  const d = t.decide('1.5.7');
+  t.recordPing(d.day, { first: d.first });
+  assert.strictEqual(t.read().installCounted, true, 'counted');
+
+  t.setEnabled(false);
+  assert.strictEqual(t.read().installCounted, true,
+    'turning the ping OFF must not forget that this install was counted');
+  assert.strictEqual(t.read().lastPing, null,
+    'while still clearing lastPing — that is what the off branch is for');
+
+  t.setEnabled(true);
+  assert.strictEqual(t.read().installCounted, true, 'and back on');
+  assert.strictEqual(t.decide('1.5.7').first, false,
+    'off and on again is not a new install');
+});
+
+test('a FAILED first ping stays first', () => {
+  // The sharper half of "a failed send does not consume the day": an install
+  // whose very first launch is offline must still be counted later, not never.
+  const { t } = fresh({ now: at('2026-11-25T09:00:00') });
+  assert.strictEqual(t.decide('1.5.7').first, true);
+  // …send throws, recordPing never runs…
+  assert.strictEqual(t.read().installCounted, false, 'nothing was recorded');
+  assert.strictEqual(t.decide('1.5.7').first, true, 'still the first ping');
+});
+
+test('recordPing WRITES installCounted only on a literal true', () => {
+  // ASSERTED ON THE FILE, NOT THROUGH read(), and that is the point of the
+  // test rather than a detail of it. recordPing also sets `lastPing`, so from
+  // that moment read() derives installCounted: true from the lastPing clause
+  // whatever was passed — the first version of this test went through read()
+  // and asserted a value the derivation had already decided, which is a test
+  // that cannot see the thing it names.
+  //
+  // The practical consequence, stated plainly: after any successful ping the
+  // derivation settles it, so the literal-true guard in recordPing is a
+  // belt-and-braces check and the read() clause is what actually prevents an
+  // existing user being counted. The guard still earns its place — it is what
+  // keeps the FILE honest about why the install is counted.
+  const written = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'telemetry.json'), 'utf8'));
+
+  const a = fresh({ now: at('2026-11-25T09:00:00') });
+  a.t.recordPing('2026-11-25', { first: true });
+  assert.strictEqual(written(a.dir).installCounted, true, 'a literal true counts it');
+
+  const b = fresh({ now: at('2026-11-25T09:00:00') });
+  b.t.recordPing('2026-11-25', { first: 'true' });
+  assert.strictEqual(written(b.dir).installCounted, false, 'a string is not a boolean');
+
+  const c = fresh({ now: at('2026-11-25T09:00:00') });
+  c.t.recordPing('2026-11-25', {});
+  assert.strictEqual(written(c.dir).installCounted, false, 'absent is not true');
+
+  const d = fresh({ now: at('2026-11-25T09:00:00') });
+  d.t.recordPing('2026-11-25');
+  assert.strictEqual(written(d.dir).installCounted, false, 'no options at all is not true');
+});
+
+test('first is a literal boolean, never a string', () => {
+  const { t } = fresh({ now: at('2026-11-25T09:00:00') });
+  assert.strictEqual(typeof t.decide('1.5.7').first, 'boolean',
+    'the relay accepts a literal boolean only');
+});
+
+test('a dev build cannot spend the flag — it returns before first is computed', () => {
+  const { t } = fresh({ now: at('2026-11-25T09:00:00'), packaged: false, env: {} });
+  const d = t.decide('1.5.7');
+  assert.strictEqual(d.ping, false);
+  assert.strictEqual(d.first, undefined,
+    'no npm start and no UI scenario can report itself as a new install');
+  assert.strictEqual(t.read().installCounted, false);
+});
+
+test('the early returns carry no first at all', () => {
+  const { t } = fresh({ now: at('2026-11-25T09:00:00') });
+  t.setEnabled(false);
+  assert.strictEqual(t.decide('1.5.7').first, undefined, 'opted out');
+
+  const { t: t2 } = fresh({ now: at('2026-11-25T09:00:00') });
+  assert.strictEqual(t2.decide('nope').first, undefined, 'bad version');
+
+  const { t: t3 } = fresh({ now: at('2026-11-25T09:00:00') });
+  t3.recordPing('2026-11-25', { first: true });
+  assert.strictEqual(t3.decide('1.5.7').first, undefined, 'already checked in today');
+});

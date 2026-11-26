@@ -641,9 +641,31 @@ test('the daily ping sends only what main states, and never blocks a launch', ()
 
   // MAIN STATES THE WHOLE PAYLOAD. Nothing from a renderer, nothing from a
   // file, nothing that could carry an identifier.
-  assert.match(fn[0], /JSON\.stringify\(\{ platform, version \}\)/,
-    'the body is platform and version, and nothing else');
+  //
+  // CHANGED 25 Nov 2026 with the new-install count. This assertion used to
+  // read `JSON.stringify({ platform, version })` and it had to be inverted in
+  // the same commit as the code — a test that pins the old shape fights the
+  // change rather than checking it.
+  assert.match(fn[0], /const body = \{ platform, version \};/,
+    'the body starts as platform and version, and nothing else');
+  assert.match(fn[0], /JSON\.stringify\(body\)/, 'and that object is what is sent');
   assert.match(fn[0], /app\.getVersion\(\)/, 'the version comes from the app itself');
+
+  // THE NEW-INSTALL FLAG IS WIRED, IN BOTH DIRECTIONS. This is the whole risk
+  // of the change: the app and the relay disagreeing about a field neither can
+  // see the other handle. telemetry.test.js proves decide() offers `first` and
+  // recordPing() consumes it; only reading main.js can prove main actually
+  // puts it on the wire and hands it back.
+  assert.match(fn[0], /if \(decision\.first\) body\.first = true;/,
+    'first is added only when true, as a LITERAL boolean — the relay accepts '
+    + 'a literal true and nothing else, and an absent key is its "not new"');
+  assert.doesNotMatch(fn[0], /first: false/,
+    'and never sent as false, which would be a third thing to agree about');
+  assert.doesNotMatch(fn[0], /first: ['"]/,
+    'and never as a string, which the relay would silently ignore');
+  assert.match(fn[0], /recordPing\(decision\.day, \{ first: decision\.first \}\)/,
+    'and carried through to recordPing, or a counted install is never recorded '
+    + 'and every launch reports itself as new');
 
   // THE DAY IS CONSUMED ONLY BY A PING THAT LEFT. recordPing has to sit after
   // the await and inside the try — an app that is offline every morning would

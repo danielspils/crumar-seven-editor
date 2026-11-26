@@ -831,18 +831,27 @@ async function sendDailyPing() {
   const platform = process.platform === 'win32' ? 'win'
     : process.platform === 'darwin' ? 'mac' : null;
   if (!platform) return;   // unsupported platform → never ping
+  // `first` IS ADDED ONLY WHEN TRUE, and as a literal boolean. The relay
+  // accepts a literal `true` and nothing else, and an ABSENT key is its
+  // documented "not a new install" — so `first: false` would be a third thing
+  // to agree about for no gain, and `first: 'true'` would be silently ignored.
+  // Built conditionally rather than passed through, so neither can happen.
+  const body = { platform, version };
+  if (decision.first) body.first = true;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PING_TIMEOUT_MS);
   try {
     await fetch(PING_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ platform, version }),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     // Recorded only because it left. A failure that consumed the day would
-    // mean an app that is offline every morning never checks in at all.
-    t.recordPing(decision.day);
+    // mean an app that is offline every morning never checks in at all — and
+    // a first ping that failed must stay first, or an install whose first
+    // launch was offline is never counted.
+    t.recordPing(decision.day, { first: decision.first });
   } catch {
     /* offline, blocked, endpoint down — all fine, all silent */
   } finally {

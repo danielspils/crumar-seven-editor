@@ -27,7 +27,19 @@
 const fs = require('fs');
 const path = require('path');
 
-const EMPTY = { enabled: true, lastPing: null };
+// NEW INSTALLS ARE COUNTED BY THEIR OWN FIELD, NOT BY `lastPing` BEING NULL,
+// and the reason is a deliberate behaviour two functions down.
+//
+// `setEnabled(false)` resets `lastPing` to null so that turning the ping back
+// on months later cannot skip a day on the strength of a stale date. That is
+// correct and it stays — which is exactly why `lastPing` cannot also mean
+// "have we counted this install". Switching the ping off and on again would
+// report a long-standing user as brand new, and the figure this exists to
+// produce would be wrong in the flattering direction.
+//
+// So `installCounted` is its own field, and it must survive BOTH directions of
+// that toggle.
+const EMPTY = { enabled: true, lastPing: null, installCounted: false };
 
 // The version has to look like a version before it becomes a key in somebody's
 // KV store and a path in GoatCounter. Same expression the Worker validates
@@ -80,6 +92,13 @@ class Telemetry {
         // plain `||`.
         enabled: raw.enabled === false ? false : true,
         lastPing: typeof raw.lastPing === 'string' ? raw.lastPing : null,
+        // AN INSTALL THAT HAS EVER PINGED IS ALREADY COUNTED. The second
+        // clause is the whole point of the release and the line someone will
+        // be tempted to simplify away: without it, shipping this would report
+        // every existing user as a new install on their next launch, because
+        // none of their files carry the field yet. Keep it.
+        installCounted: raw.installCounted === true
+                        || typeof raw.lastPing === 'string',
       };
     } catch {
       // No file, unreadable file, half-written file: all mean "never pinged,
@@ -104,9 +123,18 @@ class Telemetry {
   // The menu toggle. Turning it OFF also forgets when we last pinged, so
   // turning it back on months later does not skip a day on the strength of a
   // stale date.
+  //
+  // `installCounted` IS CARRIED ACROSS EXPLICITLY, in the off branch, and that
+  // is not tidiness. The off branch writes a fresh object literal rather than
+  // spreading `state`, so it drops every field it does not name — which is how
+  // it clears `lastPing`. Spreading state here to "fix" the omission would
+  // carry `lastPing` too and destroy the one thing this branch exists to do.
+  // So the field is named, and a test asserts it survives in BOTH directions.
   setEnabled(on) {
     const state = this.read();
-    this.write(on ? { ...state, enabled: true } : { enabled: false, lastPing: null });
+    this.write(on
+      ? { ...state, enabled: true }
+      : { enabled: false, lastPing: null, installCounted: state.installCounted });
     return this.enabled();
   }
 
@@ -127,13 +155,30 @@ class Telemetry {
     }
     const day = dayOf(this.now());
     if (state.lastPing === day) return { ping: false, reason: 'already checked in today' };
-    return { ping: true, day };
+    // `first` RIDES ALONG ON THE PING RETURN ONLY. The early returns above are
+    // unchanged, which also means a development build can never spend the flag:
+    // the unpackaged check returns before `first` is ever computed, so no
+    // `npm start` and no UI scenario can report itself as somebody's new
+    // install. That is the dev gate already doing this job, not a second guard.
+    return { ping: true, day, first: !state.installCounted };
   }
 
   // Recorded ONLY on a ping that actually left. A failed send must not consume
   // the day, or an app that is offline every morning never checks in at all.
-  recordPing(day) {
-    this.write({ ...this.read(), lastPing: day || dayOf(this.now()) });
+  //
+  // THE SAME RULE GOVERNS `installCounted`, for the same reason and with
+  // sharper consequences: a first ping that failed must stay first and be
+  // retried on the next launch, or an install whose very first launch was
+  // offline is never counted at all. It is set here, on the one confirmed-send
+  // path, and only when the caller says this ping really was the first — a
+  // literal `true`, so a stray truthy value cannot spend it.
+  recordPing(day, { first } = {}) {
+    const state = this.read();
+    this.write({
+      ...state,
+      lastPing: day || dayOf(this.now()),
+      ...(first === true ? { installCounted: true } : {}),
+    });
   }
 }
 
