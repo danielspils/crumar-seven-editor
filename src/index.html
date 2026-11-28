@@ -2844,8 +2844,11 @@
     @media (prefers-reduced-motion: reduce) { .bk-row .led { transition: none; } }
     /* THE GRID ARRIVES WHOLE AND FADED, AND FILLS IN (Daniel, 2026-11-14, on
        his own design: "the progress thing is somewhat overwhelming"). Every
-       slot is drawn from the first frame, at a tenth; a slot comes to full
-       when its light goes on. The growing bright area IS the progress bar, and
+       slot is drawn from the first frame, at a fifth; a slot comes to full
+       when its light goes on. It was a TENTH until 28 Nov 2026, when Daniel
+       found the unvisited rows read as empty rather than as reserved — a
+       fifth still leaves the lit area obviously brighter, which is the whole
+       mechanism, while letting the shape of what is coming be seen. The growing bright area IS the progress bar, and
        the faded remainder is where the rest will land.
 
        REVEALING ONE BANK AT A TIME WAS THE FIRST IDEA AND IS WRONG. A row
@@ -2858,7 +2861,7 @@
        Keyed off `.led.on` rather than a class of its own, so there is ONE
        definition of "this slot is done" — paintBackup sets the light, and
        nothing can set the light and forget the slot. */
-    .bk-row [data-bk-preset] { opacity: .1; transition: opacity .18s ease; }
+    .bk-row [data-bk-preset] { opacity: .2; transition: opacity .18s ease; }
     .bk-row [data-bk-preset]:has(.led.on) { opacity: 1; }
     @media (prefers-reduced-motion: reduce) {
       .bk-row [data-bk-preset] { transition: none; }
