@@ -1148,7 +1148,15 @@
       // deliberate press rather than something Escape does by accident —
       // discarding is the move you cannot walk back from, so the quiet ways
       // out (Escape, the corner X, the backdrop) all mean STAY.
-      denyLabel: fromNav ? 'Discard changes and leave' : '',
+      //
+      // `Discard changes`, SHORTENED FROM `Discard changes and leave` on
+      // 28 Nov 2026, with the row sub-heads (Daniel: "It's too much to mull
+      // over"). "and leave" described the NAVIGATION that is already under
+      // way — this button only appears on the navigate-away path, which is
+      // what `fromNav` is — so it was telling the player where the click they
+      // just made was taking them. The condition is unchanged: nothing offers
+      // to discard from the Save button, where there is nowhere to be going.
+      denyLabel: fromNav ? 'Discard changes' : '',
       cancelLabel: fromNav ? 'Stay here' : 'Cancel',
       tone: 'is-save',
     });

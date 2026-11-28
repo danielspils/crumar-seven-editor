@@ -116,6 +116,28 @@
   // for a backup record or a Bank 1 donor. Those two refusals are the caller's
   // to decide (audition.js canUpdate) because they are facts about the library;
   // this function only lays out what it is told is possible.
+  //
+  // NO SUB-HEADS, SINCE 28 NOV 2026. Every row carried a second line
+  // explaining itself. All three are gone — Daniel: "It's too much to mull
+  // over ... and clicking those buttons brings us to the next steps."
+  //
+  // THE ARGUMENT THEY WERE BUILT ON WAS NOT WRONG, and it is worth keeping
+  // straight. docs/save-what-you-hear.md §1: the two confusable labels appear
+  // together ONLY inside this dialog, and the sentences were what kept them
+  // apart. What changed is the price — three stacked paragraphs in front of
+  // somebody who has already decided, at the one moment they are trying to get
+  // back to playing. The titles name the destinations; each row's own next
+  // screen says the rest.
+  //
+  // THE REMOVED WORDING IS KEPT AT EACH ROW, struck rather than deleted
+  // (CLAUDE.md, "HOW TO RETIRE AN ENTRY: STRIKE THE CLAIM, KEEP THE
+  // MEASUREMENT"). A future reader proposing to add an explanatory line back
+  // needs to find out it was tried, and by whose call it went.
+  //
+  // THE BANK 1 NOTE IS NOT ONE OF THEM. `BANK1_LOCKED` is a `kind: 'note'`,
+  // not a button sub-head — it is the only thing explaining why the Seven is
+  // missing from the list, and it was added deliberately on 15 Nov after
+  // docs/COPY.md flagged that gap. It stays.
   function saveRows({ changed, slot = null, canUpdate = false, targetName = '' }) {
     const rows = [];
     // NOTHING CHANGED MEANS NOTHING TO WRITE BACK. A row offering to update a
@@ -124,12 +146,17 @@
     if (changed && canUpdate) {
       rows.push({
         value: 'update',
+        // THE SUB IS GONE (28 Nov 2026): 'Writes these values into the patch
+        // you have open'. It answered "which file" — and the title below
+        // already answers it, by name, which is what the next comment is
+        // about. So this is the removal that loses nothing: the sentence was a
+        // second telling of the line it sat under.
+        //
         // NAMED, because this dialog is reached from several views and Daniel
         // once met the old version of this question while standing in Backups
         // and could not tell which patch was the target (2026-08-22). The
         // unnamed fallback exists for a patch with no name, not as a choice.
         title: targetName ? `Update “${targetName}”` : 'Update this patch',
-        sub: 'Writes these values into the patch you have open',
       });
     }
     // BANK 1 CANNOT BE STORED TO, so it is never offered as a destination.
@@ -176,21 +203,53 @@
         title: slot
           ? `Overwrite Bank ${slot.bank} · Preset ${slot.preset}`
           : 'Overwrite the preset on your Seven',
-        // NOT "to confirm". This row is here precisely BECAUSE the app cannot
-        // write a preset — there is no store opcode — so a word implying the
-        // app did it and the player is approving reverses the row's whole job.
-        sub: 'Holding the button on the Seven for three seconds is what saves it',
+        // THE SUB IS GONE (28 Nov 2026): 'Holding the button on the Seven for
+        // three seconds is what saves it'. Two decisions were recorded in that
+        // wording and both are kept here as a record of what was tried:
+        //
+        //   NOT "to confirm". It read 'Hold the button on the Seven to
+        //   confirm' until 14 Nov 2026. "Confirm" reads as the app having
+        //   saved and the player approving, and this row exists because the
+        //   opposite is true — there is no store opcode, so the hold is the
+        //   only thing that saves anything.
+        //
+        //   THE HOLD WAS NAMED IN THE ROW rather than hidden behind the click,
+        //   which docs/save-what-you-hear.md §3 gives as the reason the line
+        //   existed at all: "hey dude, you have to save this on the damn Seven
+        //   ... let me show you how!"
+        //
+        // WHY IT IS SAFE TO LOSE: the instruction is given on the NEXT SCREEN,
+        // by modal-panel.js — `Hold for 3 seconds.` beside the panel drawing,
+        // with `Your Seven lights will run indicating the sound is saved.`
+        // under it — and it stays up for the whole hold. The chooser was
+        // previewing it. What the row still must not do is read like a save
+        // button, and the title carries that on its own: it says Overwrite,
+        // and the word "confirm" appears nowhere on it. A test asserts that.
       });
     }
     rows.push({
       value: 'computer',
       title: 'Save to computer',
-      // THE CONTRAST IS THE POINT when `update` sits above it: both write to
-      // the computer and the difference is which file. The words are the ones
-      // the dialog this replaces already used, and Daniel has read those.
-      sub: canUpdate && changed
-        ? 'Keeps this patch and saves these values as a separate one'
-        : 'Adds it to your Patches library. The Seven is untouched',
+      // BOTH SUBS ARE GONE (28 Nov 2026) — this row had two:
+      //
+      //   alone: 'Adds it to your Patches library. The Seven is untouched'
+      //   under `update`: 'Keeps this patch and saves these values as a
+      //   separate one'
+      //
+      // THE CONTRAST WAS THE POINT, and that is the part worth keeping as a
+      // record. With `update` above it, both rows write to the computer and
+      // the only difference is WHICH FILE, so the second variant existed to
+      // name that difference. The words were the ones the dialog this replaced
+      // already used, and Daniel had read those.
+      //
+      // AND THIS IS THE ONE REMOVAL THAT DROPS SOMETHING, said plainly rather
+      // than smoothed over: no later screen repeats "the Seven is untouched".
+      // What carries the distinction now is the pair of titles — a named file
+      // (`Update “Reed Piano”`) against an unnamed destination (`Save to
+      // computer`) — and a test pins that they cannot come to read the same,
+      // because that pair is the one Daniel could not tell apart in the first
+      // place. Removing the line was his call; the exposure is recorded here
+      // rather than argued with.
     });
     return rows;
   }
@@ -218,13 +277,33 @@
   // answers nothing because there is nothing on it to answer with — which is
   // the property that matters, since a dialog of buttons with one unclickable
   // button in it would be the worst of both.
+  //
+  // ONE SPAN PER ROW SINCE 28 NOV 2026. There was a second,
+  // `<span class="sv-row-s">`, carrying the sub-head — see saveRows above for
+  // whose call that was and what each row said. It is removed rather than left
+  // to render an empty element, because `esc(undefined)` prints the literal
+  // word "undefined" and a conditional span would be machinery inviting the
+  // line back.
+  //
+  // THE CONSEQUENCE, so nobody meets it as a surprise: a `sub` put back on a
+  // row would now be silently dropped here rather than appearing on screen.
+  // `test/save-plan.test.js` asserts in both places — that no row carries a
+  // `sub` at all, and that this markup emits no `sv-row-s` — so either half of
+  // that mutation goes red.
+  //
+  // AND `.sv-row-s` IN src/index.html IS NOW DEAD CSS, with a comment above it
+  // still saying the sentence "is never optional and never truncated", which
+  // is no longer true of anything. It is left for its own commit rather than
+  // swept into this one: that file was held by another session with an
+  // uncommitted change in it on the day this landed, and a pathspec commit
+  // cannot take half a file (CLAUDE.md, "`git add -A` IS NOT YOURS TO RUN
+  // HERE").
   const rowsHtml = (rows) =>
     '<div class="sv-rows">' + rows.map((r) => (
       r.kind === 'note'
         ? `<p class="sv-note">${esc(r.text)}</p>`
         : `<button type="button" class="sv-row" data-sv="${esc(r.value)}" data-modal-choice>`
-          + `<span class="sv-row-t">${esc(r.title)}</span>`
-          + `<span class="sv-row-s">${esc(r.sub)}</span></button>`
+          + `<span class="sv-row-t">${esc(r.title)}</span></button>`
     )).join('') + '</div>';
 
   // WHAT THE SAVE WRITES.

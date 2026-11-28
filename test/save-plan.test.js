@@ -59,13 +59,67 @@ test('the overwrite row names the real bank and preset', () => {
   // PRESET, and a ·, because that is the instrument's own word and the app's
   // in nine other places. The spec said "Slot"; the spec was corrected.
   assert.strictEqual(hold.title, 'Overwrite Bank 3 · Preset 5');
-  // It must not read like a save button: the app cannot write a preset at all,
-  // so the row can only ask for the hold, and says so on its face.
-  assert.match(hold.sub, /Holding the button on the Seven/);
+  // IT SAID SO ON ITS FACE UNTIL 28 NOV 2026: the sub read 'Holding the button
+  // on the Seven for three seconds is what saves it'. That line is gone with
+  // the other two (Daniel: "It's too much to mull over"), and the instruction
+  // is given on the next screen by modal-panel.js — so this asserts the
+  // ABSENCE rather than deleting the assertion, and a sub creeping back fails
+  // here.
+  assert.strictEqual(hold.sub, undefined, 'and carries no second line');
   // AND NOT "confirm" — the word reverses the row's whole point, since there
-  // is nothing the app did for the player to approve. Asserted apart from the
-  // string above so a later reword cannot quietly bring it back.
-  assert.doesNotMatch(hold.sub, /confirm/i);
+  // is nothing the app did for the player to approve. It was asserted of the
+  // sub; the title is now the row's only text, so it is asserted of that. The
+  // title says Overwrite, which is what keeps the row from reading like a save
+  // button the app honours.
+  assert.doesNotMatch(hold.title, /confirm/i);
+});
+
+// ---- NO ROW CARRIES A SECOND LINE (Daniel, 28 Nov 2026) --------------------
+//
+// "It's too much to mull over ... and clicking those buttons brings us to the
+// next steps." All three sub-heads went, in every shape the dialog takes.
+//
+// TWO ASSERTIONS PER SHAPE, BECAUSE THERE ARE TWO MUTATIONS. A `sub` added
+// back to saveRows is one; a `<span class="sv-row-s">` added back to rowsHtml
+// is the other, and neither catches the other — rowsHtml no longer emits the
+// span, so a row carrying a sub renders nothing and the DOM cannot report it.
+const SHAPES = [
+  ['nothing changed', { changed: false, slot: { bank: 3, preset: 5 } }],
+  ['a bank slot', { changed: true, slot: { bank: 3, preset: 5 } }],
+  ['an unknown slot', { changed: true, slot: null }],
+  ['Bank 1', { changed: true, slot: { bank: 1, preset: 1 } }],
+  ['one of your own', {
+    changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
+  }],
+  ['one of your own, on Bank 1', {
+    changed: true, slot: { bank: 1, preset: 1 }, canUpdate: true, targetName: 'Reed Piano',
+  }],
+];
+
+for (const [name, args] of SHAPES) {
+  test(`no row has a sub-head: ${name}`, () => {
+    const rows = saveRows(args);
+    assert.ok(rows.length > 0, 'the shape offers something, or it proves nothing');
+    for (const r of rows) {
+      assert.strictEqual(r.sub, undefined,
+        `the ${r.kind === 'note' ? 'note' : r.value} row carries no second line`);
+    }
+    assert.doesNotMatch(rowsHtml(rows), /sv-row-s/,
+      'and the markup has nowhere to put one');
+  });
+}
+
+// THE BANK 1 NOTE IS NOT A SUB-HEAD, and the sweep above must not be read as
+// having taken it. It is a `kind: 'note'` in the row's place — the only thing
+// explaining why the Seven is missing from the list — and it has its own tests
+// below. Pinned here because "all the explanatory text went" is the wrong
+// summary of 28 Nov and the easy mistake for the next reader to make.
+test('the sub-head removal did NOT take the Bank 1 note with it', () => {
+  const rows = saveRows({ changed: true, slot: { bank: 1, preset: 1 } });
+  const notes = rows.filter((r) => r.kind === 'note');
+  assert.strictEqual(notes.length, 1);
+  assert.strictEqual(notes[0].text, BANK1_LOCKED);
+  assert.match(rowsHtml(rows), /sv-note/, 'and it still renders');
 });
 
 // A name printed from a stale belief is an instruction to overwrite something
@@ -186,10 +240,16 @@ test('an unknown slot is still offered, since Bank 1 cannot be ruled out', () =>
   assert.ok(rows.some((r) => r.value === 'hold'));
 });
 
-test('the computer row says the Seven is left alone', () => {
+// IT SAID THE SEVEN IS LEFT ALONE: 'Adds it to your Patches library. The
+// Seven is untouched'. Gone 28 Nov 2026, and this is the one sub-head whose
+// content is not given again on a later screen — recorded in src/save-plan.js
+// rather than smoothed over. What the row must still do is name its
+// destination unambiguously and in one line.
+test('the computer row names the computer, in one line', () => {
   const rows = saveRows({ changed: true, slot: null });
   const computer = rows.find((r) => r.value === 'computer');
-  assert.match(computer.sub, /The Seven is untouched/);
+  assert.strictEqual(computer.title, 'Save to computer');
+  assert.strictEqual(computer.sub, undefined);
 });
 
 // ---- The update row (Daniel, 14 Nov 2026: fold the second dialog in) --------
@@ -232,16 +292,30 @@ test('update is absent when nothing has changed, even where it is allowed', () =
   assert.deepStrictEqual(rows.map((r) => r.value), ['computer']);
 });
 
-// THE CONTRAST IS THE POINT. With update above it, "Save to computer" has to
-// say which file it means, or the two rows are the pair of labels Daniel could
-// not tell apart in the first place.
-test('the computer row distinguishes itself when update sits above it', () => {
+// THE CONTRAST WAS THE POINT, and the sub-head was how it was made. With
+// `update` above it, both rows write to the computer and only the FILE
+// differs, so "Save to computer" carried a second variant —
+// 'Keeps this patch and saves these values as a separate one' — saying which.
+// Both variants went on 28 Nov 2026.
+//
+// SO THE TITLES ARE NOW THE WHOLE DISTINCTION, and that is what this pins: a
+// named file against an unnamed destination. The assertion it replaces
+// compared two sub-heads; this compares the two things a player actually sees,
+// because the pair reading the same is the failure that matters — it is the
+// pair Daniel could not tell apart in the first place.
+test('the two computer destinations do not read the same', () => {
   const three = saveRows({ changed: true, canUpdate: true, targetName: 'Reed Piano' });
+  const update = three.find((r) => r.value === 'update');
+  const computer = three.find((r) => r.value === 'computer');
+  assert.notStrictEqual(update.title, computer.title);
+  assert.match(update.title, /Reed Piano/, 'one names the file it writes into');
+  assert.doesNotMatch(computer.title, /Reed Piano/, 'and the other names no file');
+  // AND THE COMPUTER ROW DOES NOT CHANGE WITH ITS COMPANY. It used to: the sub
+  // was chosen on `canUpdate && changed`, which is the branch that is gone.
+  // A title that varied by context would be a new version of the same
+  // confusion, so it is asserted identical in both shapes.
   const alone = saveRows({ changed: true, canUpdate: false });
-  const sub = (rows) => rows.find((r) => r.value === 'computer').sub;
-  assert.match(sub(three), /separate/, 'it names the difference');
-  assert.notStrictEqual(sub(three), sub(alone),
-    'and does not read identically to the two-row case');
+  assert.strictEqual(computer.title, alone.find((r) => r.value === 'computer').title);
 });
 
 // ---- What the save actually writes -----------------------------------------

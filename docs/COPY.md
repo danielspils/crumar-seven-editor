@@ -425,9 +425,17 @@ One modal, from Settings → `Sounds on this Seven` (app.js:2736).
 
 ### The save flow — read and approved by Daniel, 14 Nov 2026
 
-Added by docs/save-what-you-hear.md. The two row sentences are the whole
+Added by docs/save-what-you-hear.md. ~~The two row sentences are the whole
 defence against the two choices being mistaken for each other, which is the
-problem this flow exists to solve, so they are the ones worth arguing about.
+problem this flow exists to solve, so they are the ones worth arguing about.~~
+
+**THE ROW SENTENCES ARE GONE, 28 Nov 2026 (Daniel): "It's too much to mull
+over ... and clicking those buttons brings us to the next steps."** All three
+sub-heads went; the titles name the destinations and each row's own next screen
+says the rest. The struck claim above is kept because the argument it records
+was not wrong — it is what the flow was designed around — and because the
+wording below is the record of what was tried. Each removed line is struck in
+place rather than deleted.
 
 **Three strings changed in that read, and all three were caught by laying the
 set out together rather than by reading any one of them:**
@@ -440,6 +448,11 @@ set out together rather than by reading any one of them:**
 - `Hold the button on the Seven to confirm` → `Holding the button on the Seven
   for three seconds is what saves it`. "Confirm" reads as the app having saved
   and the player approving. The row exists because the opposite is true.
+  **The whole line went on 28 Nov 2026** — the instruction is given on the next
+  screen, by modal-panel.js (`Hold for 3 seconds.` beside the panel drawing,
+  which stays up for the whole hold), and the chooser was previewing it. The
+  "confirm" decision still holds and is now carried by the title: it says
+  `Overwrite`, and a test asserts the word appears nowhere on the row.
 - The failed-borrow line lost `Send CC`. It is a global on the instrument's
   menu and the name of a borrow the app does quietly; in a save dialog it is a
   sentence nobody can act on.
@@ -449,10 +462,12 @@ is the question that used to be a second dialog behind "save to computer"
 (folded in by Daniel, 14 Nov 2026). The rows are in this order on screen.
 
 - Dialog title: `Save patch` · from navigating away: `You have unsaved changes` — audition.js
-- Row — update, **Patches only**: `Update “Reed Piano”` + `Writes these values into the patch you have open` — save-plan.js
+- Row — update, **Patches only**: `Update “Reed Piano”` ~~+ `Writes these values into the patch you have open`~~ — save-plan.js
   - an unnamed patch: `Update this patch` ⚑ needs a patch saved without a name
   - absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
-- Row — the Seven: `Overwrite Bank 3 · Preset 5` + `Holding the button on the Seven for three seconds is what saves it` — save-plan.js
+  - the struck sub answered "which file", which the title already answers by
+    name — the one removal that loses nothing
+- Row — the Seven: `Overwrite Bank 3 · Preset 5` ~~+ `Holding the button on the Seven for three seconds is what saves it`~~ — save-plan.js
   - with no Send PC, the preset cannot be named honestly: `Overwrite the preset on your Seven`
   - **absent entirely when the Seven is sitting on a Bank 1 preset**, since that
     bank cannot be stored to (hardware, 2026-08-13). A hardware run offered
@@ -562,11 +577,17 @@ which is the guard that stops it going back to being declared and unused.
     deliberately not red or amber. It is a fact about the instrument, not a
     problem with the save, so it wears the same muted ink as the row subtitles.
 - Row — the computer: `Save to computer` — save-plan.js
-  - alone: `Adds it to your Patches library. The Seven is untouched`
-  - with the update row above it: `Keeps this patch and saves these values as a separate one`
+  - ~~alone: `Adds it to your Patches library. The Seven is untouched`~~
+  - ~~with the update row above it: `Keeps this patch and saves these values as a separate one`
     (the contrast is the point: both write to the computer, and the difference
-    is which file)
-- Ways out: `Cancel` · from navigating away: `Discard changes and leave` + `Stay here` — audition.js
+    is which file)~~
+  - **Both went on 28 Nov 2026, and this is the one removal that drops
+    something:** no later screen repeats "the Seven is untouched", and the
+    sentence naming the difference between the two computer destinations is
+    gone with it. What carries the distinction now is the pair of titles — a
+    named file against an unnamed destination — and a test pins that they
+    cannot come to read the same.
+- Ways out: `Cancel` · from navigating away: `Discard changes` (~~`Discard changes and leave`~~, shortened 28 Nov 2026 — "and leave" named the navigation already under way) + `Stay here` — audition.js
 - Hold screen: `Hold it on the Seven` + `Bank 3 · Preset 5` + `Also save a copy to Patches` + `If you walk away without holding the button, the sound is still on your computer.` — audition.js
 - Failed read: `Nothing was saved — <reason>` / `Nothing was saved — the Seven could not be read.` — audition.js
 - Failed Send CC borrow, **in the save dialog** now rather than as a toast on entering the view (§5b): `Knob moves on the Seven may not have shown on screen. Saving reads the instrument either way.` — audition.js ⚑ needs a refused glb[2] write; REPLACES the toast. It does not name Send CC: see the note at the top of this section

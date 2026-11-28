@@ -108,36 +108,58 @@
     ui.check(!!holdRow, `the Seven is offered from ${bankName}`);
     ui.check(rows.length === 2, `both destinations are offered (${rows.length})`);
   }
-  // MATCHED ON "Seven", NOT ON THE OPENING WORDS. This assertion read
-  // /Hold the button on the Seven/ and went stale on 14 Nov when the sentence
-  // became "HOLDING the button on the Seven for three seconds is what saves
-  // it" — and the pre-change grep missed it, because that grep was for the
-  // string's TAIL ("Seven to confirm") while this matched its HEAD. Grepping
-  // for the string you are changing does not find assertions that match a
-  // substring of it; grep for a distinctive word, in both directions.
-  const instrumentRow = rows.find((x) => /button on the Seven/.test(x.textContent));
+  // THE ROW IS FOUND BY ITS TITLE SINCE 28 NOV 2026, and the history of this
+  // one line is the reason it is written this way.
+  //
+  // It read /Hold the button on the Seven/ and went stale on 14 Nov when the
+  // sentence became "HOLDING the button on the Seven for three seconds is what
+  // saves it" — and the pre-change grep missed it, because that grep was for
+  // the string's TAIL ("Seven to confirm") while this matched its HEAD.
+  // Narrowed to /button on the Seven/ for exactly that reason: grep for a
+  // distinctive word, in both directions.
+  //
+  // THEN THE WHOLE SENTENCE WENT (Daniel: "It's too much to mull over ... and
+  // clicking those buttons brings us to the next steps"), and with it every
+  // substring there was to match. So the row is identified the way the Bank 1
+  // check above already identifies it — by its title starting "Overwrite" —
+  // which is text this scenario can only lose if the row itself changes
+  // meaning. `holdRow` is that element, found at line 83; matching the row
+  // twice by two different rules was the fragility, not the regex.
   if (onBank1) {
-    ui.check(!instrumentRow,
+    ui.check(!holdRow,
       'and no row asks for a hold, since no hold could work from Bank 1');
   } else {
-    ui.check(!!instrumentRow,
-      'and the instrument row says the HOLD is what does it');
-    // The same pairing the unit test and save-flow.js carry: the row must ask
-    // for the hold and must NOT call it a confirmation, since there is nothing
-    // the app did for the player to approve.
-    ui.check(!/confirm/i.test(instrumentRow.textContent),
+    // INVERTED, not deleted. It asserted that the row "says the HOLD is what
+    // does it"; the instruction is now given on the next screen by
+    // modal-panel.js (`Hold for 3 seconds.`), so what is asserted here is that
+    // the chooser does NOT preview it — one line, the title, and nothing else.
+    ui.check(!holdRow.querySelector('.sv-row-s'),
+      'and the instrument row carries no second line');
+    ui.check(holdRow.textContent.trim()
+      === holdRow.querySelector('.sv-row-t').textContent.trim(),
+    'nothing on it but the destination it names');
+    // The same pairing the unit test and save-flow.js carry: the row must not
+    // call the hold a confirmation, since there is nothing the app did for the
+    // player to approve. Asserted of the row's whole text, which is now its
+    // title.
+    ui.check(!/confirm/i.test(holdRow.textContent),
       'and never calls the hold a confirmation');
   }
 
-  // ── DISCARD AND LEAVE ───────────────────────────────────────────────────
+  // ── DISCARD ─────────────────────────────────────────────────────────────
   //
   // The deliberate press, never an Escape: discarding is the one move here
   // that cannot be walked back.
+  //
+  // `Discard changes`, SHORTENED FROM `Discard changes and leave` on 28 Nov
+  // 2026. "and leave" described the navigation already under way — this button
+  // exists only on the navigate-away path — so it named where the click the
+  // player had already made was taking them.
   const leave = dialog.querySelector('.seven-modal-deny');
-  ui.check(!!leave && /Discard changes and leave/.test(leave.textContent),
-    'leaving is its own, named button');
+  ui.check(!!leave && /^Discard changes$/.test(leave.textContent.trim()),
+    `leaving is its own, named button (got "${leave && leave.textContent.trim()}")`);
   if (!leave) return;
-  ui.click(leave, 'Discard changes and leave');
+  ui.click(leave, 'Discard changes');
   await ui.sleep(900);
 
   ui.check(!ui.$('.seven-modal'), 'the dialog is gone');

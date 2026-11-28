@@ -348,7 +348,7 @@
     `a new session is asked properly again (${titleOf(top())})`);
   const discard = top().querySelector('.seven-modal-deny');
   if (!ui.check(!!discard, 'and it still offers the named discard')) return;
-  ui.click(discard, 'Discard changes and leave');
+  ui.click(discard, 'Discard changes');
   await ui.sleep(900);
 
   // ── AND THE SAVE BUTTON, WHICH IS NOT A NAVIGATION AT ALL ───────────────

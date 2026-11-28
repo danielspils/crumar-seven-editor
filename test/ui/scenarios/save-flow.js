@@ -6,13 +6,21 @@
 // not tell "Save as new patch" from saving to the Seven while standing at the
 // instrument: "They're hard to wrap my head around in the moment ... I know now
 // but only because I'm working on the software." So the two choices sit next to
-// each other, each carrying its own sentence, and the sentences have to be
-// legible and present — which is a thing you can only check by looking.
+// each other and are told apart — which is a thing you can only check by
+// looking.
+//
+// EACH ROW CARRIED ITS OWN SENTENCE UNTIL 28 NOV 2026, and this scenario's job
+// was largely to prove those sentences were present and legible. Daniel: "It's
+// too much to mull over ... and clicking those buttons brings us to the next
+// steps." All three went. The assertions were not deleted with them — they are
+// INVERTED, because a sub-head creeping back is exactly what this scenario is
+// now for, and a deleted assertion catches nothing (CLAUDE.md, "A test that
+// asserts the buggy behaviour DEFENDS it", applied the other way round).
 //
 // The DECISION is pinned in test/save-plan.test.js, which runs in `npm test`.
-// This is the half that needs a window: the rows render, both lines are there,
-// the dialog is the same size whichever set of rows it holds, and it reads in
-// light as well as dark.
+// This is the half that needs a window: the rows render, each is ONE line, the
+// dialog grows and shrinks with the number of rows, and it reads in light as
+// well as dark.
 //
 // The markup and the rows both come from SevenSavePlan — the real ones. Built
 // here rather than driven through openSaveFlow because reaching that needs a
@@ -45,34 +53,57 @@
 
   const [hold, computer] = drawn;
   const titleOf = (el) => el.querySelector('.sv-row-t').textContent;
-  const subOf = (el) => el.querySelector('.sv-row-s').textContent;
+  // NO SECOND LINE, drawn. The reading goes the other way now: there must be
+  // no .sv-row-s at all, and the row's whole text must be its title — which
+  // catches a sentence arriving by some other markup as well.
+  const subEl = (el) => el.querySelector('.sv-row-s');
 
-  ui.note(`row 1: "${titleOf(hold)}" / "${subOf(hold)}"`);
-  ui.note(`row 2: "${titleOf(computer)}" / "${subOf(computer)}"`);
+  ui.note(`row 1: "${titleOf(hold)}"`);
+  ui.note(`row 2: "${titleOf(computer)}"`);
 
   ui.check(titleOf(hold) === 'Overwrite Bank 3 · Preset 5',
     'the real bank and preset are named, in the words the instrument prints');
-  ui.check(subOf(hold) === 'Holding the button on the Seven for three seconds is what saves it',
-    'and the row says on its face that the HOLD is what does it');
-  // NOT "confirm", in either word position: the app cannot write the preset at
-  // all, so a sentence reading as app-saves-and-you-approve is the one wrong
-  // thing this row can say. Asserted separately from the string above so a
-  // future reword cannot reintroduce it while still matching some new wording.
-  ui.check(!/confirm/i.test(subOf(hold)),
-    'and never asks the player to CONFIRM something the app did not do');
   ui.check(titleOf(computer) === 'Save to computer', 'the other destination is the computer');
-  ui.check(subOf(computer).includes('The Seven is untouched'),
-    'which says the instrument is left alone');
+  // NOT "confirm": the app cannot write the preset at all, so a row reading as
+  // app-saves-and-you-approve is the one wrong thing it can say. This was
+  // asserted of the sub-head; the title is now the row's only text.
+  ui.check(!/confirm/i.test(hold.textContent),
+    'and never asks the player to CONFIRM something the app did not do');
 
-  // THE SENTENCE UNDER EACH TITLE IS THE WHOLE DEFENCE against the two being
-  // mistaken for each other, so it must actually be rendered — not collapsed,
-  // not clipped to nothing.
+  // THE INVERTED ASSERTION. It read "the sentence under each title is the whole
+  // defence, so it must actually be rendered — not collapsed, not clipped to
+  // nothing", with a 12px floor on the sub's height. The floor is now the
+  // absence: no sub element, and nothing in the row beyond its title.
   for (const [name, el] of [['hold', hold], ['computer', computer]]) {
-    const sub = el.querySelector('.sv-row-s');
-    const h = Math.round(sub.getBoundingClientRect().height);
-    ui.note(`${name} sub-line height ${h}`);
-    ui.check(h >= 12, `the ${name} row's sentence is visible (${h}px)`);
+    const r = el.getBoundingClientRect();
+    ui.note(`${name} row ${Math.round(r.width)}x${Math.round(r.height)}`
+      + ` — text "${el.textContent.trim()}"`);
+    ui.check(!subEl(el), `the ${name} row has no sub-head element`);
+    ui.check(el.textContent.trim() === titleOf(el).trim(),
+      `and nothing on it but the title (${name})`);
   }
+
+  // AND THE ROW'S CONTENT IS EXACTLY ONE LINE, measured rather than inferred
+  // from the markup. A sentence reaching the row some other way — a stray
+  // <br>, a second span under a different class — would pass both checks above
+  // and still be plainly visible on screen.
+  //
+  // DERIVED FROM FIRST PRINCIPLES FOR BOTH SIDES, which is the lesson of
+  // CLAUDE.md's "A MEASUREMENT THAT IS WRONG FOR ONE OF THE TWO THINGS IT
+  // COMPARES": the row's padding and borders are read off the element rather
+  // than assumed, so the comparison is content height against one line and
+  // not a guess at how much chrome there is.
+  const cs = getComputedStyle(hold);
+  const chrome = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+    .reduce((n, k) => n + parseFloat(cs[k] || 0), 0);
+  const titleLine = hold.querySelector('.sv-row-t').getBoundingClientRect().height;
+  const content = hold.getBoundingClientRect().height - chrome;
+  ui.note(`row ${Math.round(hold.getBoundingClientRect().height)}px`
+    + ` = ${Math.round(chrome)}px chrome + ${Math.round(content)}px content;`
+    + ` one title line is ${Math.round(titleLine)}px`);
+  ui.check(Math.abs(content - titleLine) < 2,
+    `the row holds one line and nothing else (content ${Math.round(content)}px`
+    + ` vs line ${Math.round(titleLine)}px)`);
 
   // Full width and stacked: side by side they read as a pair to pick between
   // quickly, and this is a question worth a moment.
@@ -87,8 +118,10 @@
   // The second dialog was folded in, so one of your own patches offers all
   // three destinations at once. This is the case most worth LOOKING at: three
   // similar-sounding choices stacked is exactly the reading problem this
-  // dialog exists for, and the only thing keeping them apart is that each
-  // sentence is present and legible.
+  // dialog exists for — and since 28 Nov 2026 the only thing keeping them
+  // apart is the three TITLES, the sentences having gone. So this is also the
+  // case where the removal costs the most, and it is measured here rather than
+  // assumed to be fine.
   const three = SevenSavePlan.saveRows({
     changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
   });
@@ -101,21 +134,28 @@
   let lastBottom = -1;
   for (const el of drawn3) {
     const r = el.getBoundingClientRect();
-    const sub = el.querySelector('.sv-row-s');
-    const sh = Math.round(sub.getBoundingClientRect().height);
-    ui.note(`"${titleOf(el)}" / "${subOf(el)}" — sub ${sh}px at y ${Math.round(r.top)}`);
-    ui.check(sh >= 12, `"${titleOf(el)}" has a visible sentence (${sh}px)`);
+    ui.note(`"${titleOf(el)}" — ${Math.round(r.height)}px at y ${Math.round(r.top)}`);
+    // INVERTED, same as the two-row block: it asserted a >= 12px sub-head here.
+    ui.check(!el.querySelector('.sv-row-s'), `"${titleOf(el)}" has no sub-head`);
+    ui.check(el.textContent.trim() === titleOf(el).trim(),
+      `"${titleOf(el)}" carries nothing but its title`);
     ui.check(r.top >= lastBottom - 1, `"${titleOf(el)}" is stacked below the one before`);
     lastBottom = r.bottom;
   }
-  // The two that both write to the computer must not read the same. This is
-  // the pair Daniel could not tell apart in the first place, one level down.
+  // THE TWO THAT BOTH WRITE TO THE COMPUTER MUST NOT READ THE SAME. This is
+  // the pair Daniel could not tell apart in the first place, one level down —
+  // and it is the assertion that mattered most when the sub-heads went, since
+  // the sentence naming the difference ("saves these values as a separate
+  // one") was one of the three removed. It compared the two SUBS; the titles
+  // are now the whole distinction, so it compares those.
   const upd = drawn3.find((el) => titleOf(el).startsWith('Update'));
   const comp = drawn3.find((el) => titleOf(el) === 'Save to computer');
   ui.check(!!upd && titleOf(upd).includes('Reed Piano'),
     'the update row names the patch it would write into');
-  ui.check(!!comp && subOf(comp) !== subOf(upd),
-    'and the two computer destinations do not share a sentence');
+  ui.check(!!comp && !!upd && titleOf(comp) !== titleOf(upd),
+    'and the two computer destinations do not read the same');
+  ui.check(!!comp && !/Reed Piano/.test(titleOf(comp)),
+    'the one that makes a separate file names no file, which is the difference');
   const threeRowHeight = Math.round(dialog.getBoundingClientRect().height);
   m.body.innerHTML = SevenSavePlan.rowsHtml(rows);
   await ui.sleep(150);
@@ -126,6 +166,20 @@
   await ui.sleep(200);
   const oneRowHeight = Math.round(dialog.getBoundingClientRect().height);
   ui.note(`dialog height: three rows ${threeRowHeight}, two ${twoRowHeight}, one ${oneRowHeight}`);
+  // THE NUMBERS MOVED ON 28 NOV 2026 and are recorded rather than asserted:
+  // three rows lost a line each, so every form of the dialog is materially
+  // shorter than it was. No absolute height was ever asserted here — the two
+  // checks below are RELATIVE, which is why they survived the change
+  // untouched — so there was no figure to re-derive, and none is introduced
+  // now. A pinned height would rot on the next type or padding change.
+  //
+  // MEASURED 28 Nov 2026, this run, for anyone who needs a starting point:
+  // dialog 228 / 173 / 119px for three / two / one row, a step of 55 and 54px,
+  // each row 394x46 — 26px of chrome around one 20px line. A figure carried
+  // forward needs its date (CLAUDE.md), so re-take these rather than quoting
+  // them.
+  ui.note(`per-row step: three->two ${threeRowHeight - twoRowHeight}px,`
+    + ` two->one ${twoRowHeight - oneRowHeight}px`);
   ui.check(threeRowHeight > twoRowHeight,
     'and a row that is PRESENT brings its own space — the dialog grows for it '
     + 'rather than squeezing three rows into the height of two');
@@ -135,23 +189,30 @@
 
   // ── BOTH THEMES ────────────────────────────────────────────────────────
   //
-  // Measured, not eyeballed: the rows are drawn with --line and --text-muted,
-  // and a token that resolves to nothing in one theme is invisible there.
+  // Measured, not eyeballed: the rows are drawn with --line and --text, and a
+  // token that resolves to nothing in one theme is invisible there.
+  //
+  // IT CHECKED THE SUB-HEAD'S COLOUR UNTIL 28 NOV 2026 — drawn in
+  // --text-muted, which was the token most at risk. With the sentence gone the
+  // title is the only ink in the row, so that is what is checked, and the
+  // check is if anything more load-bearing: there is no second line left to
+  // read the row by if the first one disappears.
   m.body.innerHTML = SevenSavePlan.rowsHtml(rows);
   await ui.sleep(150);
   for (const theme of ['dark', 'light']) {
     document.documentElement.dataset.theme = theme;
     await ui.sleep(200);
     const row = m.body.querySelector('.sv-row');
-    const sub = row.querySelector('.sv-row-s');
+    const t = row.querySelector('.sv-row-t');
     const cs = getComputedStyle(row);
-    const subColor = getComputedStyle(sub).color;
-    ui.note(`${theme}: border ${cs.borderTopColor}, title ${getComputedStyle(row).color}, sub ${subColor}`);
+    const titleColor = getComputedStyle(t).color;
+    ui.note(`${theme}: border ${cs.borderTopColor}, title ${titleColor},`
+      + ` row bg ${cs.backgroundColor}`);
     const transparent = (c) => /rgba\(0,\s*0,\s*0,\s*0\)|transparent/.test(c);
     ui.check(!transparent(cs.borderTopColor), `${theme}: the row has a visible edge`);
-    ui.check(!transparent(subColor), `${theme}: the sentence has a visible colour`);
-    ui.check(subColor !== cs.backgroundColor,
-      `${theme}: the sentence is not the same colour as what it sits on`);
+    ui.check(!transparent(titleColor), `${theme}: the title has a visible colour`);
+    ui.check(titleColor !== cs.backgroundColor,
+      `${theme}: the title is not the same colour as what it sits on`);
   }
   document.documentElement.dataset.theme = 'dark';
 

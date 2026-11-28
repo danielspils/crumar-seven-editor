@@ -51,7 +51,7 @@
     if (!leaving) await ui.sleep(150);
   }
   if (leaving) {
-    ui.click(ui.$('.seven-modal .seven-modal-deny'), 'Discard changes and leave');
+    ui.click(ui.$('.seven-modal .seven-modal-deny'), 'Discard changes');
     await ui.sleep(900);
     await ui.selectBankPreset(0);
   }

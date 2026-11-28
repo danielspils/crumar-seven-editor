@@ -49,13 +49,27 @@ Opens from the button, and on navigating away from a changed patch.
 
     SAVE PATCH?
 
-    Overwrite Bank 3 · Preset 5      holding the button for three seconds is what saves it
-    Save to computer                 adds it to Patches. The Seven is untouched
+    Overwrite Bank 3 · Preset 5
+    Save to computer
 
-    [Cancel]     — or, from navigate-away: [Discard changes and leave]
+    [Cancel]     — or, from navigate-away: [Discard changes]
 
 With nothing changed there is no slot to overwrite, so **the first row is
 absent** and only `Save to computer` is offered.
+
+**THE ROWS HAD A SECOND LINE EACH UNTIL 28 NOV 2026.** As drawn here they
+read:
+
+    ~~Overwrite Bank 3 · Preset 5      holding the button for three seconds is what saves it~~
+    ~~Save to computer                 adds it to Patches. The Seven is untouched~~
+
+Daniel took them out: *"It's too much to mull over ... and clicking those
+buttons brings us to the next steps."* The deny button lost "and leave" in the
+same change. The mock is updated rather than left describing removed copy,
+because this file is the spec the flow was built from and a reader meeting the
+old drawing puts the lines back. The exact wording of all three removed
+sub-heads, and the reasoning behind each, is kept at its row in
+`src/save-plan.js` and in `docs/COPY.md`.
 
 **This section said "Slot" throughout until 14 Nov 2026, and the spec was
 wrong, not the app.** The instrument prints PRESET on its own panel and nine
@@ -76,10 +90,20 @@ cannot write a slot on the Seven. Only the three-second hold does. The row can
 only tell him to hold and show him how — which is what he asked for: "hey
 dude, you have to save this on the damn Seven ... let me show you how!"
 
-That is why the hold is named in the row itself, not hidden behind the click.
+~~That is why the hold is named in the row itself, not hidden behind the
+click.~~ **No longer true as of 28 Nov 2026.** The hold IS behind the click
+now: the row says `Overwrite Bank 3 · Preset 5` and the instruction arrives on
+the next screen. The requirement above is unchanged and is still met — the row
+must not read like a save button, and `Overwrite` is what keeps it from doing
+so, with a test asserting the word "confirm" appears nowhere on it. What
+changed is only whether the hold is PREVIEWED in the chooser.
 
-The tutorial screen is REUSE: `src/app.js` around 1322-1379, "Hold for 3
-seconds." above the pressed-button animation. Do not write a second one.
+The tutorial screen is REUSE, and it is where the instruction lives now:
+`src/modal-panel.js` — `Hold for 3 seconds.` beside the panel drawing, with
+`Your Seven lights will run indicating the sound is saved.` under it, and it
+stays up for the whole hold. Do not write a second one. (This said
+`src/app.js` around 1322-1379; the hold screen moved to modal-panel.js with
+the one-panel-drawing change of 2026-08-22.)
 
 On that screen, one control:
 
