@@ -93,72 +93,130 @@
   // an instruction to do nothing. With changes it is present — and it is NOT a
   // save button and must not read like one, because the app cannot write a
   // slot on the Seven at all. There is no store opcode; only the player's
-  // three-second hold does it. So the row can only tell him to hold, which is
-  // why the hold is named in the row itself rather than hidden behind a click.
+  // three-second hold does it.
+  //
+  // ~~So the row can only tell him to hold, which is why the hold is named in
+  // the row itself rather than hidden behind a click.~~ NO LONGER TRUE as of
+  // 28 Nov 2026. The row carries a sub-head again, and it names the
+  // DESTINATION rather than the mechanism — 'overwrites the preset on the
+  // Seven', with no mention of holding anything. The instruction is given on
+  // the next screen by modal-panel.js, which is where it was all along; the
+  // chooser was previewing it. What the row must still never do is read like a
+  // save button the app honours, and the title carries that: it says
+  // Overwrite, and "confirm" appears nowhere on it. A test asserts that.
   //
   // The slot is named ONLY when it is known. The hold overwrites whichever
   // preset the instrument is sitting on — not the one on screen — so a name
   // printed from a stale belief is an instruction to overwrite something the
   // player did not mean. Worse than naming nothing.
-  // EVERY ROW IS A DESTINATION, and the count varies by where you are: two in
-  // ON THE SEVEN, three in Patches. Settled by Daniel, 14 Nov 2026.
+  // EVERY ROW IS A DESTINATION, and there are now at most TWO: the instrument
+  // and Patches. ~~The count varies by where you are: two in ON THE SEVEN,
+  // three in Patches. Settled by Daniel, 14 Nov 2026.~~ The third row is gone
+  // — see below.
   //
-  // The third row is `update`, and it is here because the question it asks used
-  // to be a SECOND DIALOG. Choosing "save to computer" on one of your own
-  // patches opened "write these values into X, or keep it and save them as a
-  // separate patch" — so an ordinary save met two dialogs in a row, which is
-  // the confusion this whole feature exists to remove. Daniel: "'update this
+  // ---- THE UPDATE ROW IS DELETED (Daniel, 28 Nov 2026) ---------------------
+  //
+  // `Update “X”` and `Overwrite Bank N · Preset M` READ AS THE SAME THING. One
+  // writes a file in Patches, the other writes the instrument's memory, and no
+  // wording tried made that legible at a glance. Daniel asked twice, of the
+  // built dialog, whether "Update Nada Clav" and "Overwrite Bank 3 · Preset 6"
+  // were the same action — which is the question the row was added to answer.
+  //
+  // THE CONSEQUENCE, because it is a real loss and not an oversight:
+  // **THERE IS NO LONGER ANY WAY TO OVERWRITE AN EXISTING LIBRARY PATCH.**
+  // Every save makes a copy. That is accepted, not overlooked.
+  //
+  // WHAT THE ROW WAS FOR, kept because the need was real and may come back in
+  // some other shape: the question it asked used to be a SECOND DIALOG.
+  // Choosing "save to computer" on one of your own patches opened "write these
+  // values into X, or keep it and save them as a separate patch", so an
+  // ordinary save met two dialogs in a row. Daniel, 14 Nov 2026: "'update this
   // patch' is the common want in Patches that the modal currently cannot
-  // serve."
+  // serve." Folding it in was right about the two dialogs and wrong about the
+  // row; the second dialog has not come back.
   //
-  // `update` is offered only when there is a file to update and updating it is
-  // allowed — never for a bank slot, which has no file behind it, and never
-  // for a backup record or a Bank 1 donor. Those two refusals are the caller's
-  // to decide (audition.js canUpdate) because they are facts about the library;
-  // this function only lays out what it is told is possible.
+  // Its gating is still worth knowing if anyone rebuilds it: it was offered
+  // only where there was a file to update and updating it was allowed — never
+  // a bank slot, which has no file behind it, and never a backup record or a
+  // Bank 1 donor. Those refusals were the caller's (audition.js `canUpdate`),
+  // because they are facts about the library.
   //
-  // NO SUB-HEADS, SINCE 28 NOV 2026. Every row carried a second line
-  // explaining itself. All three are gone — Daniel: "It's too much to mull
-  // over ... and clicking those buttons brings us to the next steps."
+  // ---- SUB-HEADS, AGAIN, SAYING SOMETHING ELSE -----------------------------
   //
-  // THE ARGUMENT THEY WERE BUILT ON WAS NOT WRONG, and it is worth keeping
-  // straight. docs/save-what-you-hear.md §1: the two confusable labels appear
-  // together ONLY inside this dialog, and the sentences were what kept them
-  // apart. What changed is the price — three stacked paragraphs in front of
-  // somebody who has already decided, at the one moment they are trying to get
-  // back to playing. The titles name the destinations; each row's own next
-  // screen says the rest.
+  // THIS PARTLY REVERSES A COMMIT FROM EARLIER THE SAME DAY, DELIBERATELY, and
+  // it is a correction rather than a flip-flop. The distinction is what the
+  // second line is FOR:
   //
-  // THE REMOVED WORDING IS KEPT AT EACH ROW, struck rather than deleted
-  // (CLAUDE.md, "HOW TO RETIRE AN ENTRY: STRIKE THE CLAIM, KEEP THE
-  // MEASUREMENT"). A future reader proposing to add an explanatory line back
-  // needs to find out it was tried, and by whose call it went.
+  //   GONE, a61c7c3, 28 Nov 2026 — sub-heads explaining the MECHANISM.
+  //   'Holding the button on the Seven for three seconds is what saves it'.
+  //   Daniel: "It's too much to mull over ... and clicking those buttons
+  //   brings us to the next steps." Correct: the mechanism is given on the
+  //   next screen, so the chooser was previewing it.
   //
-  // THE BANK 1 NOTE IS NOT ONE OF THEM. `BANK1_LOCKED` is a `kind: 'note'`,
-  // not a button sub-head — it is the only thing explaining why the Seven is
-  // missing from the list, and it was added deliberately on 15 Nov after
-  // docs/COPY.md flagged that gap. It stays.
-  function saveRows({ changed, slot = null, canUpdate = false, targetName = '' }) {
+  //   BACK, this commit — sub-heads naming the DESTINATION. 'overwrites the
+  //   preset on the Seven' / 'saves a copy to the Patches tab'. Daniel: "it's
+  //   already so hard to understand what all these choices mean." The titles
+  //   alone did not tell him WHERE each row put the sound, which is the one
+  //   thing he needed and the one thing the old sentences did not say.
+  //
+  // So stripping the mechanism did not create this problem; it uncovered it.
+  // The removed row is the other half — the pair he could not tell apart is
+  // gone, and what is left says where it goes.
+  //
+  // BOTH SUBS ARE LOWER CASE, as written. They are fragments completing the
+  // title, not sentences: "Save to Patches / saves a copy to the Patches tab"
+  // reads as one line broken in two. A capital and a full stop would make them
+  // two statements, which is the stacked-paragraph weight that went this
+  // morning.
+  //
+  // ---- THE TWO-ROW SHAPE IS EXPECTED, AND SO IS THE ONE-ROW SHAPE ----------
+  //
+  // On Bank 1, unplugged, or with the slot unknown, the Overwrite row is
+  // ABSENT and the dialog is Save to Patches plus Discard. Daniel agreed to
+  // that explicitly. **Nobody should restore the "missing" row** — it is
+  // missing because the Seven will not take the save, and the Bank 1 case says
+  // so in a note.
+  //
+  // THE PATCHES ROW IS THE ONE THAT NEVER DISAPPEARS, and that is the property
+  // that matters: the dialog must still be able to save in all three of those
+  // states, so the row that is always available is the one that does not
+  // depend on the instrument.
+  //
+  // ---- THE ROWS ARE THE SAME FROM BOTH DOORS -------------------------------
+  //
+  // `openSaveFlow` serves the Save button and the navigate-away guard. Only
+  // `denyLabel` and `cancelLabel` differ on `fromNav`. There is no `fromNav`
+  // branch in here and there must not be one: the question "where does this
+  // sound go" has the same answer whichever click asked it, and two row sets
+  // is two things to keep in step for no gain.
+  //
+  // THE BANK 1 NOTE IS NOT A SUB-HEAD. `BANK1_LOCKED` is a `kind: 'note'` —
+  // the only thing explaining why the Seven is missing from the list, added
+  // deliberately on 15 Nov after docs/COPY.md flagged that gap. It stays, and
+  // it survived both of today's commits.
+  function saveRows({ changed, slot = null }) {
     const rows = [];
-    // NOTHING CHANGED MEANS NOTHING TO WRITE BACK. A row offering to update a
-    // patch with its own contents is an instruction to do nothing, exactly as
-    // the overwrite row below would be.
-    if (changed && canUpdate) {
-      rows.push({
-        value: 'update',
-        // THE SUB IS GONE (28 Nov 2026): 'Writes these values into the patch
-        // you have open'. It answered "which file" — and the title below
-        // already answers it, by name, which is what the next comment is
-        // about. So this is the removal that loses nothing: the sentence was a
-        // second telling of the line it sat under.
-        //
-        // NAMED, because this dialog is reached from several views and Daniel
-        // once met the old version of this question while standing in Backups
-        // and could not tell which patch was the target (2026-08-22). The
-        // unnamed fallback exists for a patch with no name, not as a choice.
-        title: targetName ? `Update “${targetName}”` : 'Update this patch',
-      });
-    }
+    // ~~THE UPDATE ROW STOOD HERE~~ — deleted 28 Nov 2026, with the whole
+    // `if (changed && canUpdate)` block. Why, and what it cost, is in the
+    // block above the function. Two things it carried are worth keeping where
+    // anyone rebuilding it would look:
+    //
+    //   `title: targetName ? 'Update “${targetName}”' : 'Update this patch'`
+    //
+    //   IT WAS NAMED, because this dialog is reached from several views and
+    //   Daniel met the version of this question it replaced while standing in
+    //   Backups and could not tell which patch was the target (2026-08-22).
+    //   The unnamed fallback was for a patch with no name, not a choice.
+    //
+    //   AND NOTHING CHANGED MEANT NOTHING TO WRITE BACK — it was gated on
+    //   `changed` for the same reason the overwrite row below still is: a row
+    //   offering to update a patch with its own contents is an instruction to
+    //   do nothing.
+    //
+    // THE NAMING WAS NOT THE PROBLEM AND DID NOT FIX IT EITHER. The name told
+    // the player which FILE; what he could not tell was that a file was
+    // involved at all, rather than the preset the row below it names.
+    //
     // BANK 1 CANNOT BE STORED TO, so it is never offered as a destination.
     //
     // The Seven refuses a store into Bank 1 outright — owner-confirmed on
@@ -203,53 +261,62 @@
         title: slot
           ? `Overwrite Bank ${slot.bank} · Preset ${slot.preset}`
           : 'Overwrite the preset on your Seven',
-        // THE SUB IS GONE (28 Nov 2026): 'Holding the button on the Seven for
-        // three seconds is what saves it'. Two decisions were recorded in that
-        // wording and both are kept here as a record of what was tried:
+        // THE SUB NAMES THE DESTINATION, not the mechanism, and the word
+        // "overwrites" is doing the work: this row is the only one that costs
+        // the player something they already had.
         //
-        //   NOT "to confirm". It read 'Hold the button on the Seven to
-        //   confirm' until 14 Nov 2026. "Confirm" reads as the app having
-        //   saved and the player approving, and this row exists because the
-        //   opposite is true — there is no store opcode, so the hold is the
-        //   only thing that saves anything.
+        // TWO EARLIER WORDINGS, kept because each records a decision:
         //
-        //   THE HOLD WAS NAMED IN THE ROW rather than hidden behind the click,
-        //   which docs/save-what-you-hear.md §3 gives as the reason the line
-        //   existed at all: "hey dude, you have to save this on the damn Seven
-        //   ... let me show you how!"
+        //   ~~'Hold the button on the Seven to confirm'~~ — until 14 Nov 2026.
+        //   NOT "confirm": the word reads as the app having saved and the
+        //   player approving, and this row exists because the opposite is true
+        //   — there is no store opcode, so the hold is the only thing that
+        //   saves anything. That still holds, and is why "confirm" must not
+        //   come back on this row in any form.
         //
-        // WHY IT IS SAFE TO LOSE: the instruction is given on the NEXT SCREEN,
-        // by modal-panel.js — `Hold for 3 seconds.` beside the panel drawing,
-        // with `Your Seven lights will run indicating the sound is saved.`
-        // under it — and it stays up for the whole hold. The chooser was
-        // previewing it. What the row still must not do is read like a save
-        // button, and the title carries that on its own: it says Overwrite,
-        // and the word "confirm" appears nowhere on it. A test asserts that.
+        //   ~~'Holding the button on the Seven for three seconds is what saves
+        //   it'~~ — until a61c7c3, this morning. It named the HOLD in the row
+        //   rather than behind the click, which docs/save-what-you-hear.md §3
+        //   gave as the reason the line existed: "hey dude, you have to save
+        //   this on the damn Seven ... let me show you how!" The instruction
+        //   is given on the next screen by modal-panel.js — `Hold for 3
+        //   seconds.` beside the panel drawing, with `Your Seven lights will
+        //   run indicating the sound is saved.` under it — and it stays up for
+        //   the whole hold, so the chooser was previewing it.
+        //
+        // WHAT THE NEW LINE SAYS THAT NEITHER OF THOSE DID: where the sound
+        // ends up. Both old versions described the gesture; the player already
+        // knew he had to hold something, and did not know that holding it
+        // replaced a preset rather than filing a copy.
+        sub: 'overwrites the preset on the Seven',
       });
     }
     rows.push({
       value: 'computer',
-      title: 'Save to computer',
-      // BOTH SUBS ARE GONE (28 Nov 2026) — this row had two:
+      // ~~'Save to computer'~~ — until 28 Nov 2026. It named the DEVICE the
+      // file lands on; this names the PLACE IN THIS APP it will appear, which
+      // is where the player goes looking for it. "Patches" is a tab he can
+      // see, and the sub says the word again so the two halves of the row
+      // point at the same thing.
+      title: 'Save to Patches',
+      // ONE SUB, NO LONGER VARYING. It had two until this morning:
       //
-      //   alone: 'Adds it to your Patches library. The Seven is untouched'
-      //   under `update`: 'Keeps this patch and saves these values as a
-      //   separate one'
+      //   alone: ~~'Adds it to your Patches library. The Seven is untouched'~~
+      //   under `update`: ~~'Keeps this patch and saves these values as a
+      //   separate one'~~
       //
-      // THE CONTRAST WAS THE POINT, and that is the part worth keeping as a
-      // record. With `update` above it, both rows write to the computer and
-      // the only difference is WHICH FILE, so the second variant existed to
-      // name that difference. The words were the ones the dialog this replaced
-      // already used, and Daniel had read those.
+      // THE CONTRAST WAS THE POINT of the second one: with `update` above it,
+      // both rows wrote to the computer and only WHICH FILE differed. **There
+      // is nothing left to contrast with** — the update row is gone — so the
+      // variant is gone with it and this row reads the same in every shape of
+      // the dialog. A title or sub that varied by company would be a new
+      // version of the confusion that deleted the row.
       //
-      // AND THIS IS THE ONE REMOVAL THAT DROPS SOMETHING, said plainly rather
-      // than smoothed over: no later screen repeats "the Seven is untouched".
-      // What carries the distinction now is the pair of titles — a named file
-      // (`Update “Reed Piano”`) against an unnamed destination (`Save to
-      // computer`) — and a test pins that they cannot come to read the same,
-      // because that pair is the one Daniel could not tell apart in the first
-      // place. Removing the line was his call; the exposure is recorded here
-      // rather than argued with.
+      // 'a copy' IS THE PART THAT CANNOT BE DROPPED. It is the only place the
+      // dialog now says that saving here does not touch the preset on the
+      // Seven — the old sub said that outright ("The Seven is untouched") and
+      // this says it by saying what the save makes instead.
+      sub: 'saves a copy to the Patches tab',
     });
     return rows;
   }
@@ -278,32 +345,30 @@
   // the property that matters, since a dialog of buttons with one unclickable
   // button in it would be the worst of both.
   //
-  // ONE SPAN PER ROW SINCE 28 NOV 2026. There was a second,
-  // `<span class="sv-row-s">`, carrying the sub-head — see saveRows above for
-  // whose call that was and what each row said. It is removed rather than left
-  // to render an empty element, because `esc(undefined)` prints the literal
-  // word "undefined" and a conditional span would be machinery inviting the
-  // line back.
+  // TWO SPANS PER ROW: the title and the sub-head under it.
   //
-  // THE CONSEQUENCE, so nobody meets it as a surprise: a `sub` put back on a
-  // row would now be silently dropped here rather than appearing on screen.
-  // `test/save-plan.test.js` asserts in both places — that no row carries a
-  // `sub` at all, and that this markup emits no `sv-row-s` — so either half of
-  // that mutation goes red.
+  // THE SUB SPAN WAS REMOVED THIS MORNING AND IS BACK, which is worth one line
+  // so nobody reads the history as churn: a61c7c3 took the sub-heads out, so
+  // the span had nothing to carry and emitting an empty one would have printed
+  // the literal word "undefined" (`esc(undefined)` does). The rows carry subs
+  // again — different subs, naming the destination rather than the mechanism —
+  // so the span is needed again.
   //
-  // AND `.sv-row-s` IN src/index.html IS NOW DEAD CSS, with a comment above it
-  // still saying the sentence "is never optional and never truncated", which
-  // is no longer true of anything. It is left for its own commit rather than
-  // swept into this one: that file was held by another session with an
-  // uncommitted change in it on the day this landed, and a pathspec commit
-  // cannot take half a file (CLAUDE.md, "`git add -A` IS NOT YOURS TO RUN
-  // HERE").
+  // IT IS UNCONDITIONAL, which is a decision rather than an oversight. Every
+  // row that is a BUTTON has a sub; the one row without one is the Bank 1
+  // note, and that is a different branch entirely. A conditional span would be
+  // machinery standing ready for a row with no second line, and the two-row
+  // dialog's whole argument is that each row says where it goes — so a row
+  // without a sub is a bug, and it should render the word "undefined" loudly
+  // rather than look finished. `test/save-plan.test.js` asserts every button
+  // row has one.
   const rowsHtml = (rows) =>
     '<div class="sv-rows">' + rows.map((r) => (
       r.kind === 'note'
         ? `<p class="sv-note">${esc(r.text)}</p>`
         : `<button type="button" class="sv-row" data-sv="${esc(r.value)}" data-modal-choice>`
-          + `<span class="sv-row-t">${esc(r.title)}</span></button>`
+          + `<span class="sv-row-t">${esc(r.title)}</span>`
+          + `<span class="sv-row-s">${esc(r.sub)}</span></button>`
     )).join('') + '</div>';
 
   // WHAT THE SAVE WRITES.
@@ -335,9 +400,17 @@
   // DISMISSING MEANS STAY, from both entry points. Discarding is the one move
   // here that cannot be walked back, so it takes a deliberate press — never an
   // Escape, never a stray click on the backdrop.
-  // The three destination rows. Anything else — a dismissal, a stray click, a
-  // value a future row adds without teaching this function about it — is STAY,
-  // which is the answer that writes nothing and loses nothing.
+  // The destination rows. Anything else — a dismissal, a stray click, a value
+  // a future row adds without teaching this function about it — is STAY, which
+  // is the answer that writes nothing and loses nothing.
+  //
+  // `update` IS UNREACHABLE FROM THE ROWS SINCE 28 NOV 2026 and is kept here
+  // anyway. It is one word in a list, `asNew` below already answers correctly
+  // for every value that can arrive, and the alternative is a flow that
+  // silently returns 'stay' if the row is ever rebuilt. Writing an existing
+  // file is a capability this layer still has and the chooser no longer
+  // offers; the caller's writer is reached from elsewhere too (audition.js
+  // exports `saveLiveToLibrary`), so none of it is dead code.
   const DESTINATIONS = ['update', 'hold', 'computer'];
 
   async function decideSave({

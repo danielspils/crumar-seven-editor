@@ -2440,6 +2440,40 @@
     .seven-modal-deny:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
     .seven-modal-actions { gap: 8px; }
 
+    /* DISCARD, INVERTED — the save chooser only (Daniel, 28 Nov 2026).
+       He asked for red and then dropped it: "fuck red. I just want that button
+       to look different." Inverting it says "not one of these rows" without a
+       new colour token and without naming a severity this app has no
+       vocabulary for — there is no red in the modal palette that means
+       "destructive", and inventing one would need a light and a dark value and
+       a rule about when else it applies.
+
+       THE KNOWN COST, ACCEPTED: it becomes the brightest thing in the dialog,
+       and it is the one action that cannot be undone. Daniel priced that and
+       kept it. The quiet ways out are unchanged — Escape, the corner X and the
+       backdrop all still mean STAY — so the brightness is on a button nobody
+       reaches by accident.
+
+       BOTH PALETTES, FROM EXISTING TOKENS, WHICH IS WHY THIS IS TWO
+       DECLARATIONS AND NOT FOUR. `--text` and `--bg` already swap between the
+       themes, so `background: var(--text); color: var(--bg)` is light-on-dark
+       in dark mode and dark-on-light in light mode — the contrast runs
+       opposite to the rows in BOTH, which is the property being asked for.
+       Hard-coding #e6dfd2 would have made a light button on a light panel in
+       light mode, which is the trap (DESIGN.md, "Both palettes, always", and
+       the chevron that spent weeks invisible).
+
+       SCOPED BY `.is-save`, which is this dialog's tone. The hold screen is
+       the only other `is-save` modal and it has no deny button — it offers
+       Done — so this reaches exactly one button today. Give the hold screen a
+       deny and it would invert too; that would want its own look. */
+    .seven-modal.is-save .seven-modal-deny {
+      color: var(--bg); background: var(--text); border-color: var(--text);
+    }
+    .seven-modal.is-save .seven-modal-deny:hover {
+      color: var(--bg); background: var(--text-muted); border-color: var(--text-muted);
+    }
+
     /* The transfer confirm reads as a movement — this, into that — so it is
        centred and stacked rather than set as prose. TRANSFER is a region
        header in the app's own vocabulary (uppercase, letterspaced, dim), not a

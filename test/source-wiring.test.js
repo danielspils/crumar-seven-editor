@@ -265,21 +265,43 @@ test('the writer still refuses a record and a donor on its own', () => {
   assert.match(fn[0], /origin\.bank === 1/, 'and a Bank 1 donor, by its own test');
 });
 
-test('the update row is gated on canUpdate, which names all three refusals', () => {
-  // The row's precondition. ON THE SEVEN has no file behind a slot; a record is
-  // a dated account that must not change; a donor seeds every generated patch
-  // of its model. Each is its own line, for the reason above.
+// ~~'the update row is gated on canUpdate, which names all three refusals'~~
+// — INVERTED 28 Nov 2026, in the same commit as the code, because it asserted
+// the wiring of a row that was deliberately deleted (Daniel: `Update “X”` and
+// `Overwrite Bank N · Preset M` "read as the same thing"). A surviving test of
+// the old behaviour is proof the change did not land, so it could not be left
+// green and must not be merely deleted either (CLAUDE.md, "A test that asserts
+// the buggy behaviour DEFENDS it").
+//
+// WHAT IT USED TO PIN, kept for anyone rebuilding the row: the three refusals,
+// each on its own line — ON THE SEVEN has no file behind a slot; a record is a
+// dated account that must not change; a donor seeds every generated patch of
+// its model — and that the dialog ASKED rather than deciding for itself
+// (`canUpdate: canUpdate()` in openSaveFlow).
+test('the save dialog no longer asks whether an update is allowed', () => {
   const src = code(read('audition.js'));
+  const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(flow, 'openSaveFlow is still recognisable');
+  // THE ARGUMENTS WENT WITH THE ROW. Passing arguments `saveRows` ignores is
+  // what a half-restored row looks like, and it would read as wired up.
+  assert.doesNotMatch(flow[0], /canUpdate:/,
+    'it does not pass a precondition for a row that no longer exists');
+  assert.doesNotMatch(flow[0], /targetName:/,
+    'and it does not name the open patch');
+
+  // `canUpdate()` IS STILL DEFINED AND NOW HAS NO CALLER. Asserted rather than
+  // left as a comment, so this test fails the day somebody deletes it — which
+  // is a decision about whether an update is ever offered again, and belongs
+  // in a commit that says so. It is the one definition of the three library
+  // refusals, and `saveLiveToLibrary` enforces two of them on its own line
+  // because the protection used to live there.
   const fn = /function canUpdate\(\) \{([\s\S]*?)\n  \}/.exec(src);
-  assert.ok(fn, 'canUpdate is still recognisable');
+  assert.ok(fn, 'canUpdate still holds the three refusals in one place');
   assert.match(fn[1], /lastTouchedDevice/, 'ON THE SEVEN cannot update');
   assert.match(fn[1], /origin\.kind === 'backup'/, 'a record cannot');
   assert.match(fn[1], /origin\.bank === 1/, 'a donor cannot');
-
-  const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
-  assert.ok(flow, 'openSaveFlow is still recognisable');
-  assert.match(flow[0], /canUpdate: canUpdate\(\)/,
-    'and the dialog asks it rather than deciding for itself');
+  assert.strictEqual((src.match(/canUpdate\(\)/g) || []).length, 1,
+    'and it is defined once, called nowhere — see the comment at its only former call site');
 });
 
 // ---- A saved copy says where it came from (§3) -----------------------------

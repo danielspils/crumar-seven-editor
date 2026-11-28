@@ -1098,16 +1098,25 @@
   async function openSaveFlow({ fromNav = false } = {}) {
     const changed = driftNow();
     const slot = holdSlot();
-    const target = openEntry();
+    // `const target = openEntry();` stood here. It existed only to name the
+    // patch in the update row's title, and went with it.
     // WHICH ROWS, and why, is SevenSavePlan's — injected and unit-tested,
     // because none of it is reachable from a UI scenario without a connected
     // instrument. This half only draws what it is told.
-    const rowsHtml = SevenSavePlan.rowsHtml(SevenSavePlan.saveRows({
-      changed,
-      slot,
-      canUpdate: canUpdate(),
-      targetName: (target && target.name) || '',
-    }));
+    // TWO ARGUMENTS WENT WITH THE UPDATE ROW on 28 Nov 2026 —
+    // `canUpdate: canUpdate()` and `targetName: (target && target.name) || ''`.
+    // The row was their only consumer, so `saveRows` no longer accepts them;
+    // passing arguments a function ignores is how a caller comes to look
+    // wired up to something that is not there.
+    //
+    // `canUpdate()` ITSELF IS LEFT IN PLACE, and this call was its only
+    // caller, so it now has none. That is deliberately NOT tidied up in the
+    // same commit: it is the one definition of the three library refusals —
+    // ON THE SEVEN, a backup record, a Bank 1 donor — and `saveLiveToLibrary`
+    // enforces the last two on its own line precisely because the protection
+    // used to live there. Deleting the function is a decision about whether an
+    // update is ever offered again, not a loose end of this one.
+    const rowsHtml = SevenSavePlan.rowsHtml(SevenSavePlan.saveRows({ changed, slot }));
 
     // OFFLINE IS NOT A FAILURE, BUT IT IS A DIFFERENT SAVE, and it says so
     // BEFORE the choice rather than after the file exists. With the Seven

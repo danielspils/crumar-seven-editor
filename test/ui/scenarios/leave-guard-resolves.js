@@ -175,11 +175,16 @@
   ui.check(titleOf(top()) === 'You have unsaved changes',
     'leaving a changed patch asks first');
 
-  const computerRow = inTop('.sv-row').find(
-    (x) => /Save to computer/.test(x.querySelector('.sv-row-t').textContent)
-  );
-  if (!ui.check(!!computerRow, 'the computer is offered as a destination')) return;
-  ui.click(computerRow, 'Save to computer');
+  // FOUND BY `data-sv`, NOT BY ITS TITLE. It matched /Save to computer/ until
+  // 28 Nov 2026, when the row became `Save to Patches` and this stopped
+  // finding it — so the scenario would have failed at a row it could no longer
+  // see rather than at anything it is about. `data-sv` is the attribute that
+  // MEANS the destination (save-plan.js: two attributes, two jobs), so it is
+  // the one thing here that cannot move with the copy.
+  const computerRow = inTop('.sv-row').find((x) => x.dataset.sv === 'computer');
+  if (!ui.check(!!computerRow, 'Patches is offered as a destination')) return;
+  ui.note(`its title reads "${computerRow.querySelector('.sv-row-t').textContent}"`);
+  ui.click(computerRow, 'Save to Patches');
 
   const named = await completeNameStep();
   ui.check(!!named, `the name step completed (${named})`);
@@ -370,11 +375,10 @@
   ui.check(titleOf(top()) === 'Save patch',
     `pressing Save is not a leave guard (${titleOf(top())})`);
 
-  const row2 = inTop('.sv-row').find(
-    (x) => /Save to computer/.test(x.querySelector('.sv-row-t').textContent)
-  );
-  if (!ui.check(!!row2, 'the computer is offered')) return;
-  ui.click(row2, 'Save to computer');
+  // By `data-sv` for the reason given at the first of these, above.
+  const row2 = inTop('.sv-row').find((x) => x.dataset.sv === 'computer');
+  if (!ui.check(!!row2, 'Patches is offered')) return;
+  ui.click(row2, 'Save to Patches');
   const named3 = await completeNameStep();
   ui.check(!!named3, `the Save button's copy was named (${named3})`);
   if (!named3) return;

@@ -50,26 +50,55 @@ Opens from the button, and on navigating away from a changed patch.
     SAVE PATCH?
 
     Overwrite Bank 3 · Preset 5
-    Save to computer
+    overwrites the preset on the Seven
 
-    [Cancel]     — or, from navigate-away: [Discard changes]
+    Save to Patches
+    saves a copy to the Patches tab
+
+    [ Discard changes ]   — navigate-away only; inverted, light fill on dark text
 
 With nothing changed there is no slot to overwrite, so **the first row is
-absent** and only `Save to computer` is offered.
+absent** and only `Save to Patches` is offered. The same is true unplugged and
+when the preset is not knowable. **That one-row dialog is expected and Daniel
+agreed to it explicitly — do not restore the "missing" row.** The Patches row
+is the one that never disappears, which is what lets the dialog still save in
+all three of those states.
 
-**THE ROWS HAD A SECOND LINE EACH UNTIL 28 NOV 2026.** As drawn here they
-read:
+**THERE IS NO THIRD ROW, as of 28 Nov 2026.** The mock above never drew one,
+but the built dialog grew an `Update “X”` row on 14 Nov to fold a second dialog
+in (§ below). It is deleted: `Update “X”` and `Overwrite Bank N · Preset M`
+read as the same thing, and Daniel asked twice whether they were the same
+action. **The consequence, recorded rather than smoothed over: there is no
+longer any way to overwrite an existing library patch. Every save makes a
+copy.** Folding the second dialog in was still right — it has not come back.
+
+**THE SECOND LINES HAVE SAID THREE DIFFERENT THINGS, and the current ones name
+the DESTINATION.** As drawn here previously:
 
     ~~Overwrite Bank 3 · Preset 5      holding the button for three seconds is what saves it~~
     ~~Save to computer                 adds it to Patches. The Seven is untouched~~
 
-Daniel took them out: *"It's too much to mull over ... and clicking those
-buttons brings us to the next steps."* The deny button lost "and leave" in the
-same change. The mock is updated rather than left describing removed copy,
-because this file is the spec the flow was built from and a reader meeting the
-old drawing puts the lines back. The exact wording of all three removed
-sub-heads, and the reasoning behind each, is kept at its row in
-`src/save-plan.js` and in `docs/COPY.md`.
+Daniel took those out that morning — *"It's too much to mull over ... and
+clicking those buttons brings us to the next steps."* — and the rows were bare
+for one commit. He then asked for lines again, shorter and saying something
+else: *"it's already so hard to understand what all these choices mean."*
+
+**That is a correction, not a flip-flop.** The old lines explained the
+MECHANISM, which the next screen already gives; removing them uncovered the
+fact that the titles alone never said where each row put the sound. The deny
+button lost "and leave" in the first of the two commits and was inverted in the
+second.
+
+The mock is kept current rather than left describing removed copy, because this
+file is the spec the flow was built from and a reader meeting an old drawing
+puts the old lines back. Every retired string, and the reasoning behind each,
+is kept at its row in `src/save-plan.js` and in `docs/COPY.md`.
+
+**BOTH SUBS ARE LOWER CASE, deliberately.** They are fragments completing the
+title, not sentences — "Save to Patches / saves a copy to the Patches tab"
+reads as one line broken in two. A capital and a full stop would make them two
+statements, which is the stacked-paragraph weight that got the first set
+removed.
 
 **This section said "Slot" throughout until 14 Nov 2026, and the spec was
 wrong, not the app.** The instrument prints PRESET on its own panel and nine
@@ -92,11 +121,16 @@ dude, you have to save this on the damn Seven ... let me show you how!"
 
 ~~That is why the hold is named in the row itself, not hidden behind the
 click.~~ **No longer true as of 28 Nov 2026.** The hold IS behind the click
-now: the row says `Overwrite Bank 3 · Preset 5` and the instruction arrives on
-the next screen. The requirement above is unchanged and is still met — the row
-must not read like a save button, and `Overwrite` is what keeps it from doing
-so, with a test asserting the word "confirm" appears nowhere on it. What
-changed is only whether the hold is PREVIEWED in the chooser.
+now: the row says `Overwrite Bank 3 · Preset 5`, its second line says
+`overwrites the preset on the Seven`, and the instruction to hold arrives on
+the next screen. Neither line mentions holding anything.
+
+The requirement above is unchanged and is still met — the row must not read
+like a save button, and `Overwrite` is what keeps it from doing so, with a test
+asserting the word "confirm" appears nowhere on it, on either line. What
+changed is only whether the hold is PREVIEWED in the chooser. The half of
+"show him how" that this row was carrying has moved to the screen that actually
+shows him.
 
 The tutorial screen is REUSE, and it is where the instruction lives now:
 `src/modal-panel.js` — `Hold for 3 seconds.` beside the panel drawing, with
@@ -119,12 +153,19 @@ The copy goes into the normal Patches library, not a separate store. Carry
 provenance machinery and `origin.bank`), so these copies display as coming
 from Bank 3 · Preset 5 rather than appearing unexplained in a curated library.
 
-### Save to computer → the existing Patches dialog
+### Save to Patches → the existing Patches dialog
 
 No new UI. Reach today's save-as-new-patch dialog from the modal.
 
-It does NOT offer to also write the slot. If he picked the computer, he did
-not want the slot — his call, and it is right.
+It does NOT offer to also write the slot. If he picked Patches, he did not want
+the slot — his call, and it is right.
+
+**IT IS ALWAYS SAVE-AS-NEW NOW.** The row was `Save to computer` until 28 Nov
+2026, and for two weeks of that it sat under an `Update “X”` row that wrote an
+existing file in place. With that row deleted, this is the only way a save
+reaches the library and it always makes a copy. `saveLiveToLibrary` — the
+in-place writer — is still reached from elsewhere and still refuses a backup
+record and a Bank 1 donor on its own line.
 
 ## 4. What a save reads
 

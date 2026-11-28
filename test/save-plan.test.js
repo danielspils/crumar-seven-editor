@@ -59,30 +59,40 @@ test('the overwrite row names the real bank and preset', () => {
   // PRESET, and a ·, because that is the instrument's own word and the app's
   // in nine other places. The spec said "Slot"; the spec was corrected.
   assert.strictEqual(hold.title, 'Overwrite Bank 3 · Preset 5');
-  // IT SAID SO ON ITS FACE UNTIL 28 NOV 2026: the sub read 'Holding the button
-  // on the Seven for three seconds is what saves it'. That line is gone with
-  // the other two (Daniel: "It's too much to mull over"), and the instruction
-  // is given on the next screen by modal-panel.js — so this asserts the
-  // ABSENCE rather than deleting the assertion, and a sub creeping back fails
-  // here.
-  assert.strictEqual(hold.sub, undefined, 'and carries no second line');
-  // AND NOT "confirm" — the word reverses the row's whole point, since there
-  // is nothing the app did for the player to approve. It was asserted of the
-  // sub; the title is now the row's only text, so it is asserted of that. The
-  // title says Overwrite, which is what keeps the row from reading like a save
-  // button the app honours.
+  // THE SUB NAMES THE DESTINATION. It has been three things: 'Hold the button
+  // on the Seven to confirm' (to 14 Nov), 'Holding the button on the Seven for
+  // three seconds is what saves it' (to a61c7c3 this morning), and now this.
+  // The first two described the GESTURE; Daniel knew he had to hold something
+  // and did not know it replaced a preset.
+  assert.strictEqual(hold.sub, 'overwrites the preset on the Seven');
+  // LOWER CASE, no full stop: a fragment completing the title, not a second
+  // statement. Asserted rather than left to a reviewer's eye, because the
+  // instinct when editing copy is to capitalise a line that starts a row.
+  assert.match(hold.sub, /^[a-z]/, 'it completes the title rather than restating it');
+  assert.doesNotMatch(hold.sub, /\.$/, 'and it is not punctuated as a sentence');
+  // AND NOT "confirm", ANYWHERE ON THE ROW — the word reverses the row's whole
+  // point, since there is nothing the app did for the player to approve. There
+  // is no store opcode; the hold is the only thing that saves anything.
   assert.doesNotMatch(hold.title, /confirm/i);
+  assert.doesNotMatch(hold.sub, /confirm/i);
 });
 
-// ---- NO ROW CARRIES A SECOND LINE (Daniel, 28 Nov 2026) --------------------
+// ---- NO ROW OFFERS TO UPDATE, AND EVERY BUTTON ROW SAYS WHERE IT GOES ------
 //
-// "It's too much to mull over ... and clicking those buttons brings us to the
-// next steps." All three sub-heads went, in every shape the dialog takes.
+// Daniel, 28 Nov 2026: "it's already so hard to understand what all these
+// choices mean." Two changes in one, swept over every shape the dialog takes:
+// the update row is gone, and the rows that remain carry a destination.
 //
-// TWO ASSERTIONS PER SHAPE, BECAUSE THERE ARE TWO MUTATIONS. A `sub` added
-// back to saveRows is one; a `<span class="sv-row-s">` added back to rowsHtml
-// is the other, and neither catches the other — rowsHtml no longer emits the
-// span, so a row carrying a sub renders nothing and the DOM cannot report it.
+// `canUpdate` AND `targetName` ARE PASSED ON PURPOSE in the shapes below,
+// though `saveRows` no longer accepts them. **That is the regression most
+// likely to be reintroduced** — by someone restoring what looks like a missing
+// option — and a caller that still passes the old arguments is exactly what a
+// half-done restoration looks like. Ignoring them is the assertion.
+//
+// TWO ASSERTIONS PER SHAPE, BECAUSE THERE ARE TWO MUTATIONS. A `sub` dropped
+// from a row in saveRows is one; the `<span class="sv-row-s">` dropped from
+// rowsHtml is the other, and neither catches the other — a row can carry a sub
+// that nothing renders, and the markup can carry a span with nothing in it.
 const SHAPES = [
   ['nothing changed', { changed: false, slot: { bank: 3, preset: 5 } }],
   ['a bank slot', { changed: true, slot: { bank: 3, preset: 5 } }],
@@ -94,27 +104,56 @@ const SHAPES = [
   ['one of your own, on Bank 1', {
     changed: true, slot: { bank: 1, preset: 1 }, canUpdate: true, targetName: 'Reed Piano',
   }],
+  ['one of your own, slot unknown', {
+    changed: true, slot: null, canUpdate: true, targetName: 'Reed Piano',
+  }],
 ];
 
 for (const [name, args] of SHAPES) {
-  test(`no row has a sub-head: ${name}`, () => {
+  test(`no row offers to update, whatever it is told: ${name}`, () => {
     const rows = saveRows(args);
     assert.ok(rows.length > 0, 'the shape offers something, or it proves nothing');
-    for (const r of rows) {
-      assert.strictEqual(r.sub, undefined,
-        `the ${r.kind === 'note' ? 'note' : r.value} row carries no second line`);
+    assert.ok(!rows.some((r) => r.value === 'update'),
+      'no row carries the update destination');
+    assert.ok(!rows.some((r) => /^Update /.test(r.title || '')),
+      'and none is titled Update, whatever value it carries');
+    assert.doesNotMatch(rowsHtml(rows), /data-sv="update"/,
+      'and the markup offers nowhere to answer it');
+    // THE PATCHES ROW NEVER DISAPPEARS. It is why the dialog can still save on
+    // Bank 1, unplugged, and with the slot unknown — the three states where
+    // the Overwrite row is absent and Daniel agreed it should be.
+    assert.ok(rows.some((r) => r.value === 'computer'),
+      'and there is always somewhere to save');
+  });
+
+  test(`every button row says where it goes: ${name}`, () => {
+    const rows = saveRows(args);
+    const buttons = rows.filter((r) => r.kind !== 'note');
+    assert.ok(buttons.length > 0, 'the shape offers something, or it proves nothing');
+    for (const r of buttons) {
+      assert.strictEqual(typeof r.sub, 'string', `the ${r.value} row carries a second line`);
+      assert.ok(r.sub.length > 0, `the ${r.value} row's second line says something`);
+      assert.match(r.sub, /^[a-z]/, `the ${r.value} row's line is a fragment, not a sentence`);
     }
-    assert.doesNotMatch(rowsHtml(rows), /sv-row-s/,
-      'and the markup has nowhere to put one');
+    // AND THE MARKUP RENDERS EVERY ONE. A sub on the row that the markup drops
+    // is invisible on screen and perfectly green in the row assertions above,
+    // which is why this is asserted in both places.
+    const html = rowsHtml(rows);
+    assert.strictEqual((html.match(/sv-row-s/g) || []).length, buttons.length,
+      'one rendered sub per button row');
+    for (const r of buttons) {
+      assert.ok(html.includes(`<span class="sv-row-s">${r.sub}</span>`),
+        `the ${r.value} row's line reaches the markup — got: ${html}`);
+    }
   });
 }
 
-// THE BANK 1 NOTE IS NOT A SUB-HEAD, and the sweep above must not be read as
-// having taken it. It is a `kind: 'note'` in the row's place — the only thing
-// explaining why the Seven is missing from the list — and it has its own tests
-// below. Pinned here because "all the explanatory text went" is the wrong
-// summary of 28 Nov and the easy mistake for the next reader to make.
-test('the sub-head removal did NOT take the Bank 1 note with it', () => {
+// THE BANK 1 NOTE IS NOT A SUB-HEAD, and neither of today's two commits took
+// it. It is a `kind: 'note'` in the row's place — the only thing explaining why
+// the Seven is missing from the list — and it has its own tests below. Pinned
+// here because the note is the thing most easily swept up by an edit aimed at
+// the row text, in either direction.
+test('neither sub-head commit took the Bank 1 note with it', () => {
   const rows = saveRows({ changed: true, slot: { bank: 1, preset: 1 } });
   const notes = rows.filter((r) => r.kind === 'note');
   assert.strictEqual(notes.length, 1);
@@ -204,20 +243,30 @@ test('the Bank 1 sentence has ONE definition, shared with the transfer runner', 
   assert.ok(runner, 'and it still loads');
 });
 
-test('Bank 1 still offers the update row when there is a file to update', () => {
-  const rows = saveRows({
+// ~~'Bank 1 still offers the update row when there is a file to update'~~ —
+// INVERTED 28 Nov 2026 rather than deleted, because the reasoning under it is
+// still true and still worth pinning: THE LOCK IS ON THE INSTRUMENT, not on
+// the library. A patch of your own, open while the Seven happens to sit on a
+// Bank 1 preset, was still yours to update; only the hold was impossible.
+//
+// There is no update row now, so what is left to assert is the shape Bank 1
+// produces — ONE destination and the note saying why — and that being one of
+// your own does not change it.
+test('Bank 1 offers only Patches, whether or not the patch is one of your own', () => {
+  const own = saveRows({
     changed: true, slot: { bank: 1, preset: 1 }, canUpdate: true, targetName: 'Reed Piano',
   });
-  // The LOCK IS ON THE INSTRUMENT, not on the library. A patch of your own,
-  // open while the Seven happens to sit on a Bank 1 preset, is still yours to
-  // update — only the hold is impossible.
-  assert.deepStrictEqual(destinations(rows), ['update', 'computer']);
-  // AND THE NOTE STILL EXPLAINS THE MISSING ONE. Two destinations here rather
-  // than one makes the absence easier to miss, not harder, so the sentence is
-  // if anything more needed.
+  assert.deepStrictEqual(destinations(own), ['computer']);
   assert.deepStrictEqual(
-    rows.map((r) => (r.kind === 'note' ? 'note' : r.value)),
-    ['update', 'note', 'computer']
+    own.map((r) => (r.kind === 'note' ? 'note' : r.value)),
+    ['note', 'computer']
+  );
+  // AND IT IS THE SAME DIALOG EITHER WAY. The library facts used to change this
+  // shape; nothing about the open file reaches these rows any more.
+  const plain = saveRows({ changed: true, slot: { bank: 1, preset: 1 } });
+  assert.deepStrictEqual(
+    own.map((r) => (r.kind === 'note' ? 'note' : r.value)),
+    plain.map((r) => (r.kind === 'note' ? 'note' : r.value))
   );
 });
 
@@ -240,82 +289,98 @@ test('an unknown slot is still offered, since Bank 1 cannot be ruled out', () =>
   assert.ok(rows.some((r) => r.value === 'hold'));
 });
 
-// IT SAID THE SEVEN IS LEFT ALONE: 'Adds it to your Patches library. The
-// Seven is untouched'. Gone 28 Nov 2026, and this is the one sub-head whose
-// content is not given again on a later screen — recorded in src/save-plan.js
-// rather than smoothed over. What the row must still do is name its
-// destination unambiguously and in one line.
-test('the computer row names the computer, in one line', () => {
+// ~~'Save to computer'~~, with ~~'Adds it to your Patches library. The Seven
+// is untouched'~~ under it. Both replaced 28 Nov 2026. The old title named the
+// DEVICE; the new one names the place in this app the file appears, which is
+// where the player goes looking for it.
+test('the Patches row names the tab the file lands in, twice', () => {
   const rows = saveRows({ changed: true, slot: null });
   const computer = rows.find((r) => r.value === 'computer');
-  assert.strictEqual(computer.title, 'Save to computer');
-  assert.strictEqual(computer.sub, undefined);
+  assert.strictEqual(computer.title, 'Save to Patches');
+  assert.strictEqual(computer.sub, 'saves a copy to the Patches tab');
+  // 'a copy' IS THE PART THAT CANNOT BE DROPPED: it is the only place the
+  // dialog now says this save does not touch the preset on the Seven. The old
+  // sub said it outright ("The Seven is untouched"); this says it by naming
+  // what the save makes instead.
+  assert.match(computer.sub, /\bcopy\b/,
+    'the one surviving statement that the Seven is left alone');
 });
 
-// ---- The update row (Daniel, 14 Nov 2026: fold the second dialog in) --------
+// ---- The update row is GONE (Daniel, 28 Nov 2026) --------------------------
 //
-// Two rows in ON THE SEVEN, three in Patches. The third is the question that
-// used to be a SECOND DIALOG behind "save to computer", which is the two-in-a-
-// row confusion this feature exists to remove.
+// It was added on 14 Nov to fold a SECOND DIALOG into this one, and that part
+// was right — the second dialog has not come back. The row was wrong:
+// `Update “X”` and `Overwrite Bank N · Preset M` read as the same thing, and
+// Daniel asked twice, of the built dialog, whether they were the same action.
+//
+// THE CONSEQUENCE IS PINNED HERE, NOT JUST THE ABSENCE: every save makes a
+// copy, because there is no longer any way to overwrite an existing library
+// patch. A test asserting only "no update row" would be satisfied by a build
+// that had quietly grown a different way to do it.
 
-test('ON THE SEVEN offers two rows: no file behind a slot to update', () => {
-  const rows = saveRows({ changed: true, slot: { bank: 3, preset: 5 }, canUpdate: false });
+test('ON THE SEVEN offers two rows, and neither writes a file in place', () => {
+  const rows = saveRows({ changed: true, slot: { bank: 3, preset: 5 } });
   assert.deepStrictEqual(rows.map((r) => r.value), ['hold', 'computer']);
 });
 
-test('an own patch offers three, update first', () => {
-  const rows = saveRows({
+// ~~'an own patch offers three, update first'~~ — INVERTED. The shapes that
+// used to produce three rows produce the same two as any other, which is the
+// whole point: the dialog no longer depends on what is open behind it.
+test('an own patch offers the same two rows as anything else', () => {
+  const own = saveRows({
     changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
   });
-  assert.deepStrictEqual(rows.map((r) => r.value), ['update', 'hold', 'computer']);
+  assert.deepStrictEqual(own.map((r) => r.value), ['hold', 'computer']);
+  const plain = saveRows({ changed: true, slot: { bank: 3, preset: 5 } });
+  assert.deepStrictEqual(own, plain, 'byte for byte the same rows');
 });
 
-test('the update row names the patch it would write into', () => {
-  const [update] = saveRows({ changed: true, canUpdate: true, targetName: 'Reed Piano' });
-  assert.strictEqual(update.title, 'Update “Reed Piano”');
-  // Daniel met the dialog this replaces while standing in Backups and could not
-  // tell which patch was the target (2026-08-22). The name is the fix, and it
-  // has to survive the move.
-  assert.match(update.title, /Reed Piano/);
+// ~~'the update row names the patch it would write into'~~ and ~~'an unnamed
+// patch does not render an empty pair of quotes'~~ — both retired with the
+// row. The naming decision they pinned is kept in src/save-plan.js where
+// anyone rebuilding the row would look: Daniel met the dialog it replaced
+// while standing in Backups and could not tell which patch was the target
+// (2026-08-22), so the row was named, with an unnamed fallback for a patch
+// with no name.
+//
+// WHAT REPLACES THEM is the opposite assertion: a NAME must not reach these
+// rows at all. A half-restored row is likelier than a fully restored one, and
+// a title carrying a patch name is what that looks like.
+test('no row names the open patch, however loudly it is passed one', () => {
+  for (const args of [
+    { changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano' },
+    { changed: true, slot: null, canUpdate: true, targetName: 'Reed Piano' },
+    { changed: false, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano' },
+  ]) {
+    const html = rowsHtml(saveRows(args));
+    assert.doesNotMatch(html, /Reed Piano/,
+      'the open file is not named anywhere in the dialog');
+  }
 });
 
-test('an unnamed patch does not render an empty pair of quotes', () => {
-  const [update] = saveRows({ changed: true, canUpdate: true, targetName: '' });
-  assert.strictEqual(update.title, 'Update this patch');
-});
-
-// Same rule as the overwrite row above, for the same reason: with nothing
-// changed there is nothing to write back, so a row offering to is an
-// instruction to do nothing.
-test('update is absent when nothing has changed, even where it is allowed', () => {
-  const rows = saveRows({ changed: false, canUpdate: true, targetName: 'Reed Piano' });
+// Same rule as the overwrite row, for the same reason: with nothing changed
+// there is nothing to write back. The only row left is the one that always is.
+test('nothing changed leaves exactly one row, whatever else is true', () => {
+  const rows = saveRows({ changed: false, slot: { bank: 3, preset: 5 } });
   assert.deepStrictEqual(rows.map((r) => r.value), ['computer']);
 });
 
-// THE CONTRAST WAS THE POINT, and the sub-head was how it was made. With
-// `update` above it, both rows write to the computer and only the FILE
-// differs, so "Save to computer" carried a second variant —
-// 'Keeps this patch and saves these values as a separate one' — saying which.
-// Both variants went on 28 Nov 2026.
+// ~~'the two computer destinations do not read the same'~~ — retired with the
+// pair it compared. THE CONTRAST WAS THE POINT of the second sub variant:
+// with `update` above it, both rows wrote to the computer and only WHICH FILE
+// differed. There is nothing left to contrast with, so the variant went too.
 //
-// SO THE TITLES ARE NOW THE WHOLE DISTINCTION, and that is what this pins: a
-// named file against an unnamed destination. The assertion it replaces
-// compared two sub-heads; this compares the two things a player actually sees,
-// because the pair reading the same is the failure that matters — it is the
-// pair Daniel could not tell apart in the first place.
-test('the two computer destinations do not read the same', () => {
-  const three = saveRows({ changed: true, canUpdate: true, targetName: 'Reed Piano' });
-  const update = three.find((r) => r.value === 'update');
-  const computer = three.find((r) => r.value === 'computer');
-  assert.notStrictEqual(update.title, computer.title);
-  assert.match(update.title, /Reed Piano/, 'one names the file it writes into');
-  assert.doesNotMatch(computer.title, /Reed Piano/, 'and the other names no file');
-  // AND THE COMPUTER ROW DOES NOT CHANGE WITH ITS COMPANY. It used to: the sub
-  // was chosen on `canUpdate && changed`, which is the branch that is gone.
-  // A title that varied by context would be a new version of the same
-  // confusion, so it is asserted identical in both shapes.
-  const alone = saveRows({ changed: true, canUpdate: false });
-  assert.strictEqual(computer.title, alone.find((r) => r.value === 'computer').title);
+// WHAT IS WORTH KEEPING is that this row does not change with its company. It
+// used to: the sub was chosen on `canUpdate && changed`. A row that reads
+// differently depending on what sits above it is a new version of the
+// confusion that deleted the row.
+test('the Patches row reads identically in every shape of the dialog', () => {
+  const shapes = SHAPES.map(([, args]) => saveRows(args).find((r) => r.value === 'computer'));
+  const [first] = shapes;
+  for (const row of shapes) {
+    assert.strictEqual(row.title, first.title);
+    assert.strictEqual(row.sub, first.sub);
+  }
 });
 
 // ---- What the save actually writes -----------------------------------------

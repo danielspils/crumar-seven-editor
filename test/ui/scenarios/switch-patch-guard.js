@@ -102,12 +102,22 @@
       'and no offered row names Bank 1 as somewhere to overwrite'
       + ' (the note explaining the lock may name it, and does)');
     ui.check(rows.length >= 1 && rows.some(
-      (x) => /Save to computer/.test(x.querySelector('.sv-row-t').textContent)),
-    'the computer is still offered, which is the only place a Bank 1 edit can go');
+      (x) => /Save to Patches/.test(x.querySelector('.sv-row-t').textContent)),
+    'Patches is still offered, which is the only place a Bank 1 edit can go');
   } else {
     ui.check(!!holdRow, `the Seven is offered from ${bankName}`);
     ui.check(rows.length === 2, `both destinations are offered (${rows.length})`);
   }
+  // NO UPDATE ROW, FROM EITHER BRANCH — asserted outside the if, because it is
+  // true of every bank and is the regression most likely to be reintroduced by
+  // somebody restoring what looks like a missing option (Daniel deleted it on
+  // 28 Nov 2026: `Update “X”` and `Overwrite Bank N · Preset M` "read as the
+  // same thing"). This is the real dialog from a real door, which is the one
+  // place that claim can be checked end to end.
+  ui.check(!dialog.querySelector('[data-sv="update"]'),
+    'nothing in the real dialog offers to update the open patch');
+  ui.check(!/\bUpdate\b/.test(dialog.textContent),
+    'and the word Update appears nowhere in it');
   // THE ROW IS FOUND BY ITS TITLE SINCE 28 NOV 2026, and the history of this
   // one line is the reason it is written this way.
   //
@@ -129,19 +139,31 @@
     ui.check(!holdRow,
       'and no row asks for a hold, since no hold could work from Bank 1');
   } else {
-    // INVERTED, not deleted. It asserted that the row "says the HOLD is what
-    // does it"; the instruction is now given on the next screen by
-    // modal-panel.js (`Hold for 3 seconds.`), so what is asserted here is that
-    // the chooser does NOT preview it — one line, the title, and nothing else.
-    ui.check(!holdRow.querySelector('.sv-row-s'),
-      'and the instrument row carries no second line');
-    ui.check(holdRow.textContent.trim()
-      === holdRow.querySelector('.sv-row-t').textContent.trim(),
-    'nothing on it but the destination it names');
+    // ASSERTED THREE WAYS IN ONE DAY, which is worth stating plainly: it
+    // pinned that the row "says the HOLD is what does it", then — when that
+    // sentence went — that the row carried NO second line, and now that it
+    // carries one naming the destination. The decision moved twice; this line
+    // follows it rather than being deleted each time.
+    //
+    // WHAT HOLDS ACROSS ALL THREE is that the row says where the sound goes.
+    // The mechanism is modal-panel.js's job (`Hold for 3 seconds.`) and must
+    // not be previewed here; the destination is this row's and must be.
+    const sub = holdRow.querySelector('.sv-row-s');
+    if (ui.check(!!sub, 'the instrument row carries a second line')) {
+      ui.note(`it reads: "${sub.textContent}"`);
+      ui.check(sub.textContent === 'overwrites the preset on the Seven',
+        'and it names the preset on the Seven as the destination');
+      ui.check(sub.getBoundingClientRect().height >= 12,
+        `rendered, not collapsed (${Math.round(sub.getBoundingClientRect().height)}px)`);
+      // NOT THE MECHANISM. The hold is given on the next screen and the
+      // chooser previewing it is what Daniel took out this morning.
+      ui.check(!/\bhold/i.test(sub.textContent),
+        'and does not preview the hold, which the next screen gives');
+    }
     // The same pairing the unit test and save-flow.js carry: the row must not
     // call the hold a confirmation, since there is nothing the app did for the
-    // player to approve. Asserted of the row's whole text, which is now its
-    // title.
+    // player to approve. Asserted of the row's whole text, so it covers both
+    // lines.
     ui.check(!/confirm/i.test(holdRow.textContent),
       'and never calls the hold a confirmation');
   }
@@ -159,6 +181,20 @@
   ui.check(!!leave && /^Discard changes$/.test(leave.textContent.trim()),
     `leaving is its own, named button (got "${leave && leave.textContent.trim()}")`);
   if (!leave) return;
+  // INVERTED, 28 Nov 2026 (Daniel: "fuck red. I just want that button to look
+  // different"). The full both-themes check is in save-flow.js, against a
+  // dialog this scenario cannot build without the cable; what is checked HERE
+  // is the one thing that scenario cannot see — that the REAL dialog, opened
+  // by the real guard, carries the tone the rule is scoped to. The treatment
+  // lives on `.seven-modal.is-save .seven-modal-deny`, so a guard built
+  // without `tone: 'is-save'` would look correct in every unit and leave this
+  // button plain on screen.
+  const leaveBg = getComputedStyle(leave).backgroundColor;
+  ui.note(`the real Discard button: bg ${leaveBg}, ink ${getComputedStyle(leave).color}`);
+  ui.check(dialog.classList.contains('is-save'),
+    'the real guard carries the save tone the inverted treatment is scoped to');
+  ui.check(!/rgba\(0,\s*0,\s*0,\s*0\)|transparent/.test(leaveBg),
+    `and the button is FILLED rather than outlined like the rows (${leaveBg})`);
   ui.click(leave, 'Discard changes');
   await ui.sleep(900);
 

@@ -429,13 +429,36 @@ Added by docs/save-what-you-hear.md. ~~The two row sentences are the whole
 defence against the two choices being mistaken for each other, which is the
 problem this flow exists to solve, so they are the ones worth arguing about.~~
 
-**THE ROW SENTENCES ARE GONE, 28 Nov 2026 (Daniel): "It's too much to mull
+~~**THE ROW SENTENCES ARE GONE, 28 Nov 2026 (Daniel): "It's too much to mull
 over ... and clicking those buttons brings us to the next steps."** All three
 sub-heads went; the titles name the destinations and each row's own next screen
-says the rest. The struck claim above is kept because the argument it records
-was not wrong — it is what the flow was designed around — and because the
-wording below is the record of what was tried. Each removed line is struck in
-place rather than deleted.
+says the rest.~~
+
+**THE ROWS HAVE SENTENCES AGAIN, LATER THE SAME DAY, AND THEY SAY SOMETHING
+ELSE.** Daniel: "it's already so hard to understand what all these choices
+mean." Both struck paragraphs above are kept because the sequence is the
+record, and it is a **correction, not a flip-flop** — what changed is what the
+second line is for:
+
+| | the line said | gone |
+|---|---|---|
+| to 14 Nov | `Hold the button on the Seven to confirm` | "confirm" reverses the row's point |
+| to 28 Nov am | the **mechanism** — how to save | the next screen already says it |
+| 28 Nov pm | the **destination** — where the sound goes | current |
+
+The mechanism lines were correctly removed: `Hold for 3 seconds.` is given on
+the next screen and the chooser was previewing it. What that uncovered is that
+the titles alone never said WHERE each row put the sound, which is the one
+thing Daniel needed. **The update row went in the same commit** — see below —
+so the pair he could not tell apart no longer exists.
+
+**AND A ROW WENT WITH THEM. `Update “X”` IS DELETED.** It and
+`Overwrite Bank N · Preset M` read as the same thing; one writes a file in
+Patches, the other writes the instrument's memory, and no wording tried made
+that legible. Daniel asked twice, of the built dialog, whether they were the
+same action. **The consequence, recorded because it is a real loss and not an
+oversight: there is no longer any way to overwrite an existing library patch.
+Every save makes a copy.**
 
 **Three strings changed in that read, and all three were caught by laying the
 set out together rather than by reading any one of them:**
@@ -457,17 +480,32 @@ set out together rather than by reading any one of them:**
   menu and the name of a borrow the app does quietly; in a save dialog it is a
   sentence nobody can act on.
 
-EVERY ROW IS A DESTINATION. Two in ON THE SEVEN, three in Patches — the third
-is the question that used to be a second dialog behind "save to computer"
-(folded in by Daniel, 14 Nov 2026). The rows are in this order on screen.
+EVERY ROW IS A DESTINATION, AND THERE ARE AT MOST TWO — the instrument and
+Patches. ~~Two in ON THE SEVEN, three in Patches — the third is the question
+that used to be a second dialog behind "save to computer" (folded in by Daniel,
+14 Nov 2026).~~ Folding the second dialog in was right and it has not come
+back; the row was wrong. The rows are in this order on screen.
+
+**THE ONE-ROW DIALOG IS EXPECTED, NOT A BUG.** On Bank 1, unplugged, or with
+the slot unknown, the Overwrite row is absent and the dialog is Save to Patches
+plus Discard. Daniel agreed to this explicitly — **nobody should restore the
+"missing" row.** The Patches row is the one that never disappears, which is
+what lets the dialog still save in all three of those states.
 
 - Dialog title: `Save patch` · from navigating away: `You have unsaved changes` — audition.js
-- Row — update, **Patches only**: `Update “Reed Piano”` ~~+ `Writes these values into the patch you have open`~~ — save-plan.js
-  - an unnamed patch: `Update this patch` ⚑ needs a patch saved without a name
-  - absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
-  - the struck sub answered "which file", which the title already answers by
-    name — the one removal that loses nothing
-- Row — the Seven: `Overwrite Bank 3 · Preset 5` ~~+ `Holding the button on the Seven for three seconds is what saves it`~~ — save-plan.js
+- ~~Row — update, **Patches only**: `Update “Reed Piano”` + `Writes these values into the patch you have open`~~ — **DELETED 28 Nov 2026**
+  - ~~an unnamed patch: `Update this patch`~~ — the ⚑ against it is withdrawn with the row
+  - it was absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
+  - the naming was not the problem and did not fix it either: the name told the
+    player which FILE, and what he could not tell was that a file was involved
+    at all rather than the preset the row below it names
+- Row — the Seven: `Overwrite Bank 3 · Preset 5` + `overwrites the preset on the Seven` — save-plan.js
+  - ~~+ `Holding the button on the Seven for three seconds is what saves it`~~ (to 28 Nov 2026)
+  - ~~+ `Hold the button on the Seven to confirm`~~ (to 14 Nov 2026)
+  - the sub names the DESTINATION, and "overwrites" is doing the work: this is
+    the only row that costs the player something they already had
+  - **"confirm" must not come back in any form**, on either line. A test
+    asserts the word appears nowhere on the row.
   - with no Send PC, the preset cannot be named honestly: `Overwrite the preset on your Seven`
   - **absent entirely when the Seven is sitting on a Bank 1 preset**, since that
     bank cannot be stored to (hardware, 2026-08-13). A hardware run offered
@@ -576,22 +614,36 @@ which is the guard that stops it going back to being declared and unused.
   - A NOTE, not a row: no border, no hover, no cursor, nothing clickable, and
     deliberately not red or amber. It is a fact about the instrument, not a
     problem with the save, so it wears the same muted ink as the row subtitles.
-- Row — the computer: `Save to computer` — save-plan.js
+- Row — Patches: `Save to Patches` + `saves a copy to the Patches tab` — save-plan.js
+  - ~~`Save to computer`~~ (to 28 Nov 2026) — it named the DEVICE; this names
+    the place in the app the file appears, which is where the player goes
+    looking for it. "Patches" is a tab he can see, and the sub says the word
+    again so both halves of the row point at the same thing.
   - ~~alone: `Adds it to your Patches library. The Seven is untouched`~~
   - ~~with the update row above it: `Keeps this patch and saves these values as a separate one`
     (the contrast is the point: both write to the computer, and the difference
     is which file)~~
-  - **Both went on 28 Nov 2026, and this is the one removal that drops
-    something:** no later screen repeats "the Seven is untouched", and the
-    sentence naming the difference between the two computer destinations is
-    gone with it. What carries the distinction now is the pair of titles — a
-    named file against an unnamed destination — and a test pins that they
-    cannot come to read the same.
+  - **THE SUB NO LONGER VARIES.** There is nothing left to contrast with — the
+    update row is gone — so one line serves every shape of the dialog, and a
+    test pins that it reads identically in all of them.
+  - **`a copy` is the part that cannot be dropped.** It is the only place the
+    dialog now says this save does not touch the preset on the Seven. The old
+    sub said it outright ("The Seven is untouched"); this says it by naming
+    what the save makes instead.
 - Ways out: `Cancel` · from navigating away: `Discard changes` (~~`Discard changes and leave`~~, shortened 28 Nov 2026 — "and leave" named the navigation already under way) + `Stay here` — audition.js
+  - **INVERTED, 28 Nov 2026** — light fill, dark text, in both themes, and the
+    only element in the dialog whose contrast runs opposite to the rows. Daniel
+    asked for red and then dropped it: "fuck red. I just want that button to
+    look different." It says "not one of these rows" without a new colour token
+    and without naming a severity the app has no vocabulary for.
+  - **The known cost, accepted:** it becomes the brightest thing in the dialog,
+    which is the one action that cannot be undone. The quiet ways out — Escape,
+    the corner X, the backdrop — all still mean STAY, so nothing reaches it by
+    accident.
 - Hold screen: `Hold it on the Seven` + `Bank 3 · Preset 5` + `Also save a copy to Patches` + `If you walk away without holding the button, the sound is still on your computer.` — audition.js
 - Failed read: `Nothing was saved — <reason>` / `Nothing was saved — the Seven could not be read.` — audition.js
 - Failed Send CC borrow, **in the save dialog** now rather than as a toast on entering the view (§5b): `Knob moves on the Seven may not have shown on screen. Saving reads the instrument either way.` — audition.js ⚑ needs a refused glb[2] write; REPLACES the toast. It does not name Send CC: see the note at the top of this section
-- A refused update (cannot be reached while the row is correctly absent): `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ unreachable while canUpdate() is correct
+- A refused update: `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ **now unreachable from this dialog at all**, the update row having been deleted 28 Nov 2026. `saveLiveToLibrary` still carries the refusal, and is still reached from elsewhere, so the string is live rather than dead.
 - Library row, under a patch saved off a preset: `from Bank 3 · Preset 5` — library-view.js
   - in a setlist slot row it follows the age: `Created 2 hours ago · from Bank 3 · Preset 5`
   - the flat Patches row shows the slot ALONE, since that row carries no date
