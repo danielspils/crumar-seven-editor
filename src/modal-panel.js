@@ -500,10 +500,27 @@
       : GRID_BANKS.map((b) => buildGridRow(fullSvg, b)).join('')
   );
 
-  // WHAT THE LIGHTS MEAN, and the whole reason this takes two numbers.
+  // WHAT THE LIGHTS MEAN.
   //
-  //   `saved`    how many slots the run has finished with, in slot order
+  //   `done`     the SET of slot indices the run has finished (0-based)
   //   `current`  the slot being read right now (0-based), or null
+  //
+  // `done` WAS A COUNT CALLED `saved` UNTIL 29 Nov 2026, and the old line was
+  //
+  //     led.classList.toggle('on', i < saved || i === current)
+  //
+  // which compares a slot index against a COUNT in one half and against a
+  // SLOT INDEX in the other. The two agree only because the runner walks
+  // 0..31 in order and never skips — so the bug was invisible and will stay
+  // invisible until the day something skips, retries out of order or resumes,
+  // at which point `i < saved` lights the wrong boxes CONFIDENTLY. Daniel
+  // found it on 16 Nov 2026 as the reason Bank 1 caching was dropped: skip
+  // eight slots and the feed emits n = 1..24, lighting banks 1-3 while the
+  // instrument reads banks 2-4. It is wrong on its own merits either way.
+  //
+  // ONE MEANING PER ARGUMENT is the whole point of the change. A set of slot
+  // indices cannot be read as a count, so the next feature that skips a slot
+  // gets a correct picture without anybody remembering this paragraph.
   //
   // A LIT BUTTON MEANS THE RUN HAS REACHED THAT SLOT — not that anything was
   // written. A typical run is mostly "unchanged": the backup dedupes by
@@ -516,11 +533,15 @@
   // recalled it. So the light says how far, and the cap says where.
   //
   // A light can RETRACT, once, and only on a failure: the slot in flight when
-  // a run aborts was lit as `current` and is not in `saved`, so it goes dark
-  // when the final count arrives. That is correct — it was never saved — and
+  // a run aborts was lit as `current` and is not in `done`, so it goes dark
+  // when the final paint arrives. That is correct — it was never saved — and
   // the connection row says the run stopped.
-  function paintBackup(grid, { saved = 0, current = null } = {}) {
+  function paintBackup(grid, { done = null, current = null } = {}) {
     if (!grid) return;
+    // A Set or anything iterable of slot indices. Normalised here so a caller
+    // may hand over an array — one MEANING, two containers, which is not the
+    // thing the note above is about.
+    const lit = done instanceof Set ? done : new Set(done || []);
     const currentBank = current == null ? null : Math.floor(current / 8) + 1;
     for (let i = 0; i < GRID_SLOTS; i += 1) {
       const bank = Math.floor(i / 8) + 1;
@@ -529,7 +550,7 @@
       if (!g) continue;
       const led = g.querySelector('.led');
       const face = g.querySelector('.btn-face');
-      if (led) led.classList.toggle('on', i < saved || i === current);
+      if (led) led.classList.toggle('on', lit.has(i) || i === current);
       if (face) face.classList.toggle('on', i === current);
     }
     // THE BANK INDICATOR follows the run exactly as the instrument's does:

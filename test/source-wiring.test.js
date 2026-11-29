@@ -1013,6 +1013,24 @@ test('something actually opens the backup grid, and paints it from the feed', ()
   assert.match(painted[0], /SevenModalPanel\.paintBackup\(/,
     'and the progress feed is what paints it');
 
+  // IT PAINTS FROM A SET OF SLOTS, NOT A COUNT (29 Nov 2026). `paintBackup`
+  // took `saved`, a count, compared against a slot index in the same
+  // expression — correct only while the run walks 0..31 with no skips, and
+  // confidently wrong the moment anything skips. modal-panel.test.js pins the
+  // arithmetic; this pins that app.js is actually handing over the set, which
+  // no unit test can see.
+  assert.match(painted[0], /done:\s*backupReached/,
+    'the feed hands over the set of slots the run has reached');
+  assert.ok(!/\bsaved:/.test(src),
+    'and nothing in app.js still paints the grid from a count — one meaning '
+    + 'per argument was the point of the change');
+  // ALL THREE CALL SITES, because the retract depends on the final one and a
+  // partial migration would light an aborted slot for ever.
+  assert.strictEqual((src.match(/paintBackup\(/g) || []).length, 3,
+    'still exactly three paints: open, feed, final');
+  assert.strictEqual((src.match(/done:\s*backupReached/g) || []).length, 3,
+    'and every one of them passes the set');
+
   // IT OPENS WHEN A RUN STARTS. The grid built in a function nothing calls is
   // the same bug one level up.
   const onStart = /const { started } = await window\.sevenAPI\.midi\.backup\(\);[\s\S]{0,400}/.exec(src);

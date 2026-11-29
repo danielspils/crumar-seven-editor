@@ -4514,6 +4514,17 @@
     let backupModal = null;
     let backupGrid = null;
     let backupClosing = false;
+    // WHICH SLOTS THIS RUN HAS REACHED, as slot indices rather than a count
+    // (29 Nov 2026). The grid used to be painted from `n - 1` read as a
+    // count, which is only the same thing while the run walks 0..31 with no
+    // skips — see the note above `paintBackup`. THE RUNNER DID NOT CHANGE for
+    // this: the progress event already carries `n`, which is `slot + 1`, so
+    // the set is accumulated here from events the renderer was already
+    // receiving.
+    let backupReached = new Set();
+    // The last slot the run STARTED, kept so the final paint can tell an
+    // aborted slot from a finished one without counting anything.
+    let backupCurrent = null;
 
     const openBackupProgress = () => {
       backupClosing = false;
@@ -4536,7 +4547,9 @@
       });
       backupModal = m;
       backupGrid = m.body.querySelector('.bk-grid');
-      SevenModalPanel.paintBackup(backupGrid, { saved: 0, current: null });
+      backupReached = new Set();
+      backupCurrent = null;
+      SevenModalPanel.paintBackup(backupGrid, { done: backupReached, current: null });
 
       // EVERY WAY OUT OF THIS DIALOG MEANS THE SAME THING, so they all do it.
       // Escape, the corner X and the backdrop all settle the action as false,
@@ -4563,10 +4576,15 @@
 
     const showBackupProgress = (ev) => {
       if (!backupModal) return;
-      // `n` slots have been reached, `n - 1` of them finished. The count says
-      // the same number the lit buttons do, so the picture and the line can
-      // never disagree about how far the run is.
-      SevenModalPanel.paintBackup(backupGrid, { saved: ev.n - 1, current: ev.n - 1 });
+      // `ev.n` is `slot + 1`, so this slot is `ev.n - 1`. It joins the reached
+      // set AND is the one in hand: a lit button means the run REACHED that
+      // slot, which is true the moment the read starts, and the cap says
+      // which one is being read. DARK NEVER MEANS DONE.
+      backupCurrent = ev.n - 1;
+      backupReached.add(backupCurrent);
+      SevenModalPanel.paintBackup(backupGrid, {
+        done: backupReached, current: backupCurrent,
+      });
       const where = backupModal.body.querySelector('.bk-where');
       const name = backupModal.body.querySelector('.bk-name');
       const count = backupModal.body.querySelector('.bk-count');
@@ -4595,7 +4613,21 @@
       // `ev.slots` is what the runner actually finished. On an abort that is
       // fewer than were lit — the slot in flight was lit and never saved — so
       // its light goes out here. Correct, and the connection row says why.
-      SevenModalPanel.paintBackup(grid, { saved: ev.slots || 0, current: null });
+      //
+      // WHICH SLOT GOES DARK IS NOW ANSWERED BY INDEX, NOT BY ARITHMETIC. The
+      // two numbers compared here are both COUNTS — how many the runner
+      // finished against how many we watched it start — and the thing removed
+      // is the slot we know it was on. Nothing indexes a slot by a count.
+      //
+      // `ev.ok` CANNOT STAND IN FOR THIS, which is why the comparison is
+      // worth its three lines: a CANCEL finishes the slot in hand (the
+      // runner's Cancel is the safe one) while a 1500ms timeout does not, so
+      // "did the last slot finish" is not the same question as "did the run
+      // succeed".
+      if ((ev.slots || 0) < backupReached.size && backupCurrent != null) {
+        backupReached.delete(backupCurrent);
+      }
+      SevenModalPanel.paintBackup(grid, { done: backupReached, current: null });
       await new Promise((r) => setTimeout(r, FINAL_LIGHT_MS));
       m.close();
     };
