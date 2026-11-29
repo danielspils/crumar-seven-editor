@@ -2520,22 +2520,83 @@ default width still reads 160x160. It is `aspect-ratio: 1 / 1` now, so the
 square follows the width by construction. Same reasoning as "assert the value
 MATCHES THE SOURCE": one definition, not two that can drift.
 
-**STILL OPEN, AND IT IS DANIEL'S CALL, NOT A DEFECT:** the picture now
-degrades to nothing at the narrow end. Measured sweep:
+**THE NARROW END IS SETTLED — 29 Nov 2026.** Daniel's call: when the picture
+reaches zero, the chevrons go with it. **Not** a one-column stack, which
+stays fenced.
+
+**THE THRESHOLD IS DERIVED, NOT RESTATED, AND AN EXISTING TEST IS WHY.** A
+width breakpoint was the obvious mechanism and `css-hazards.test.js` forbids
+it outright — `.car-step` must not be gated on a width, because these buttons
+*were* `display: none` outside `@media (max-width: 1031px)` and the stack
+makes them the control at every width. So a breakpoint would have failed a
+test written for exactly this hazard, besides copying four constants (track
+1's 104px floor, the 16px gap, the stage's 52px of padding, the picture's
+34px of margin) out of three other rules.
+
+The condition is expressed where it lives instead. The chevrons are
+absolutely positioned inside `.engine-carousel`, which is `position:
+relative`, so **a percentage on them resolves against the picture**:
+`max-width: 100%; max-height: 100%` is inert at every normal width — 100% of
+a 160px picture against a 20px button — and binds only in the last stretch,
+where they shrink with the picture and reach zero exactly when it does. No
+threshold, nothing to keep in step, no width anywhere in the rule. Both axes,
+because the buttons are rotated 90°.
+
+**TWO BROWSER DEFAULTS FLOORED THE COLLAPSE, AND BOTH WERE MEASURED RATHER
+THAN REASONED.** `box-sizing: border-box` forbids a used size below border +
+padding, so:
+
+```
+border: 1px solid var(--line)   collapsed to 2x2, one still hit-testable
+no border at all                collapsed to 4x4   <- WORSE
+border: 0 + inset box-shadow    collapses to 0x0
+```
+
+The middle row is the one worth keeping: removing a border made the box
+**bigger**, because these are `<button>` elements and dropping the explicit
+border handed them back the UA's own `border: 2px outset`. A browser default
+filling a gap you have just opened does not appear in any diff, and the only
+reason it was caught is that the assertion asked for a box of less than 1px
+rather than for "smaller". The ring is an inset box-shadow now, which paints
+the same 1px edge without occupying layout.
+
+**The default pane is untouched, proven again:** tracks `108px 250px`,
+picture 160x160, `.save-slot` 108, chevrons 20x20.
+
+**MUTATION-PROVED:** removing `max-width/max-height: 100%` turns
+`save-patch-survives-narrow` red at 520px on all three chevron assertions
+(both boxes back to 20x20, one answering a press) while every default-width
+assertion stays green, and turns `css-hazards` red as well. `carousel-stack`,
+`carousel-caption`, `carousel-offline`, `header-holds-still` and
+`fx-chain-hangover` are all green untouched, so the chevrons still work as
+the control.
+
+**ONE THING NOT DONE, AND IT IS SMALLER THAN IT SOUNDS:** the stage's `padding:
+0 26px` still occupies its track once the picture is gone — about 47px of
+slack at a 540px pane. It draws nothing, so the visible symptom (arrows in an
+empty frame) is fixed; what remains is dead space the text column could have
+used. It is left alone deliberately: that padding is load-bearing for the
+30px nudge arithmetic recorded beside it (`margin-right: 4px` is `30 - 26`),
+and collapsing it conditionally needs the width query this whole approach
+exists to avoid. Worth doing only if the one-column stack is ever taken up.
+
+~~**STILL OPEN, AND IT IS DANIEL'S CALL, NOT A DEFECT:**~~ the picture
+degrades to nothing at the narrow end. Measured sweep, kept because it is
+what the decision above was made on:
 
 ```
 pane  747  700  660  620  580  560  540  520
 pic   160  151  111   71   31   11    0    0
 ```
 
-Save patch is reachable and unclipped at every one of those widths. But below
-about 620px the picture is too small to read as an instrument, and below ~545
-it is **absent while its 26px of chevron padding and its chevrons remain** —
-which is not "a smaller instrument", it is an empty frame. That is the
-one-column-stack threshold the brief named as a bigger change and Daniel's
-decision. **Nothing was invented for it here.** The fix as it stands is
-strictly better than the bug at every width, so it ships; the threshold is a
-separate choice.
+Save patch is reachable and unclipped at every one of those widths. ~~But
+below ~545 it is **absent while its 26px of chevron padding and its chevrons
+remain** — which is not "a smaller instrument", it is an empty frame.~~ **The
+chevrons are fixed; see above.** What still stands is that below about 620px
+the picture is too small to read as an instrument — a 31px or 11px drawing is
+a speck rather than a smaller instrument — and that is the one-column-stack
+question, which remains a bigger change and Daniel's decision. **Nothing was
+invented for it here.**
 
 ### 18 (original). SAVE PATCH IS CLIPPED TO ZERO WIDTH IN A NARROW PANE — found 18 Nov 2026
 

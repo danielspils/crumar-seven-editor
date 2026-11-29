@@ -403,6 +403,36 @@ test('the depth stack carries the approved geometry, and nothing of the wheel', 
       `.car-step must not be gated on a width (found "${r.media}")`);
     assert.ok(!/display\s*:\s*none/.test(r.body), '.car-step is not hidden');
   }
+
+  // AND THE NARROW-END COLLAPSE IS DERIVED, WHICH IS WHY IT PASSES THE GUARD
+  // ABOVE (29 Nov 2026). Below ~545px of pane the picture reaches 0x0 and
+  // these used to stay 20px at -24px of a zero-width box — an empty frame
+  // with arrows in it. The obvious fix is a width breakpoint, and a width
+  // breakpoint is the one thing this test forbids, for the reason stated
+  // above: it takes the control away at a width.
+  //
+  // So the collapse is expressed against THE PICTURE instead. These are
+  // absolutely positioned inside `.engine-carousel`, which is
+  // `position: relative`, so a percentage resolves against it: `max-width:
+  // 100%` is inert at every normal width (100% of 160px against a 20px
+  // button) and binds only as the picture vanishes. No threshold, nothing to
+  // keep in step with the grid's floor arithmetic, and no width in sight.
+  const stepBody = stepRules.map((r) => r.body).join(';');
+  assert.match(stepBody, /max-width\s*:\s*100%/,
+    'the chevrons collapse with the picture rather than at a width');
+  assert.match(stepBody, /max-height\s*:\s*100%/,
+    'on both axes — they are rotated, so width alone leaves a sliver');
+  // `border: 0` IS LOAD-BEARING AND LOOKS REDUNDANT. These are <button>
+  // elements: with no explicit border they take the UA's own `2px outset`,
+  // and because `box-sizing: border-box` forbids a used size below
+  // border + padding, the collapse stopped at 4x4 and one of the two still
+  // answered a press. MEASURED, both ways round — 1px border gave 2x2, no
+  // border at all gave 4x4. The ring is an inset box-shadow so it paints
+  // without occupying layout.
+  assert.match(stepBody, /border\s*:\s*0/,
+    'and carry an explicit border: 0, or the UA button border floors the collapse');
+  assert.match(stepBody, /box-shadow\s*:\s*inset/,
+    'with the ring painted as an inset shadow instead');
 });
 
 // THE BOOT LOADER HONOURS prefers-reduced-motion, asserted here because a UI

@@ -4483,11 +4483,49 @@
       position: absolute; top: 50%; z-index: 4;
       display: flex; align-items: center; justify-content: center;
       width: 20px; height: 20px; padding: 0;
+      /* THEY GO WHEN THE PICTURE GOES, AND THE THRESHOLD IS DERIVED RATHER
+         THAN RESTATED (29 Nov 2026, item 18's narrow end).
+         Below about 545px of pane the picture reached 0x0 while these stayed
+         20px at -24px of a zero-width box — an empty frame with arrows in it,
+         which is not "a smaller instrument" (Daniel's measurement sweep:
+         747:160 700:151 660:111 620:71 580:31 560:11 540:0 520:0).
+         A WIDTH BREAKPOINT WOULD HAVE RESTATED THE FLOOR ARITHMETIC in a
+         second place — the pane-to-picture chain runs through track 1's
+         104px floor, the 16px gap, this stage's 52px of padding and the
+         picture's own 34px of margin, so any number written here would be
+         four constants copied out of three other rules and would rot the
+         moment one of them moved.
+         SO THE CONDITION IS EXPRESSED WHERE IT ACTUALLY LIVES. These are
+         absolutely positioned inside .engine-carousel, which is
+         `position: relative`, so a percentage here resolves against THE
+         PICTURE. `max-width: 100%` is inert at every normal width — 100% of
+         a 160px picture is 160, and these are 20 — and it binds only in the
+         last stretch, where the chevrons shrink with the picture and reach
+         zero exactly when it does. No threshold, nothing to keep in step,
+         and `box-sizing: border-box` (line 518) is what makes 0 mean 0
+         rather than leaving a 2px border sliver. */
+      max-width: 100%; max-height: 100%;
       border-radius: 50%;
       /* Its own ground, because it sits on a photograph. Palette variables
          in both themes — nothing here invents a colour (DESIGN.md, "Both
          palettes, always"). */
-      background: var(--bg-raised); border: 1px solid var(--line);
+      background: var(--bg-raised);
+      /* THE RING IS A BOX-SHADOW, NOT A BORDER, so the collapse above can
+         reach ZERO (29 Nov 2026). With `box-sizing: border-box` a used width
+         can never go below border + padding, so `border: 1px` left these at
+         2x2 when the picture hit 0 — measured — and one of the two still
+         answered a press. A 2px dot that can be clicked is the same defect as
+         a 20px one. An inset shadow paints the identical 1px ring and
+         contributes nothing to layout, so 0 means 0 and there is nothing left
+         to hit. Verified: 20x20 at the default pane, unchanged.
+         `border: 0` IS NOT REDUNDANT AND WAS MEASURED. These are <button>
+         elements, and dropping the explicit border handed them back the UA's
+         own `border: 2px outset` — so the collapsed size got WORSE, 2x2 to
+         4x4, which is the opposite of what removing a border should do. A
+         browser default filling a gap you just opened is not visible in any
+         diff. */
+      border: 0;
+      box-shadow: inset 0 0 0 1px var(--line);
       color: var(--text); cursor: pointer;
       opacity: .85;
     }
@@ -4499,8 +4537,8 @@
     .engine-carousel .car-step { opacity: .22; }
     .engine-carousel:hover .car-step,
     .engine-carousel:focus-within .car-step { opacity: .85; }
-    .car-step:hover { opacity: 1; border-color: var(--text-dim); }
-    .car-step { transition: opacity .3s ease, border-color .12s ease; }
+    .car-step:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--text-dim); }
+    .car-step { transition: opacity .3s ease, box-shadow .12s ease; }
     @media (prefers-reduced-motion: reduce) { .car-step { transition: none; } }
     .car-step:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
 

@@ -87,6 +87,16 @@
 
   // ── THE DEFAULT PANE: NOTHING MAY HAVE MOVED ────────────────────────────
   assertReachable('default');
+  // AND THE CHEVRONS ARE THEIR FULL SIZE HERE, which is the half of the
+  // collapse that proves it is inert at normal widths. A `max-width: 100%`
+  // that bound at the default would have shrunk a control nobody asked to
+  // shrink, and it would look like a rendering glitch rather than a rule.
+  for (const [i, ch] of ui.$$('.engine-stage .car-step').entries()) {
+    const cb = ch.getBoundingClientRect();
+    ui.note(`default: chevron ${i + 1} ${px(cb.width)}x${px(cb.height)}`);
+    ui.check(cb.width >= 19 && cb.height >= 19,
+      `default: chevron ${i + 1} is still its full 20px (${px(cb.width)}x${px(cb.height)})`);
+  }
   const { art: artDefault } = parts();
   const defaultBox = artDefault && artDefault.getBoundingClientRect();
   if (ui.check(!!defaultBox, 'the picture is on screen at the default pane')) {
@@ -108,6 +118,35 @@
   // ── SQUEEZED: THE PICTURE YIELDS, THE BUTTON DOES NOT ───────────────────
   const restore = await ui.squeeze(ui.$('#detail'), 520, { what: 'the detail pane' });
   assertReachable('at 520px');
+
+  // NO ARROWS IN AN EMPTY FRAME (29 Nov 2026). Below ~545px the picture
+  // reaches 0x0; the chevrons used to stay 20px at -24px of a zero-width box,
+  // which reads as a control floating in nothing. They now collapse with the
+  // picture through `max-width: 100%` against it — see .car-step in
+  // index.html, and note the threshold is DERIVED rather than restated, which
+  // is why there is no width number in this block either.
+  //
+  // ASSERTED TWO WAYS, because a zero-size element is still in the DOM and a
+  // box measurement alone would not catch one that is merely small: no
+  // chevron may have a drawable box, AND no press anywhere along the picture's
+  // own band may land on one.
+  const chevrons = ui.$$('.engine-stage .car-step');
+  ui.note(`at 520px: ${chevrons.length} chevron(s) in the DOM`);
+  for (const [i, ch] of chevrons.entries()) {
+    const cb = ch.getBoundingClientRect();
+    ui.check(cb.width < 1 && cb.height < 1,
+      `at 520px: chevron ${i + 1} has no drawable box (${px(cb.width)}x${px(cb.height)})`);
+  }
+  if (chevrons.length) {
+    const hits = chevrons.filter((ch) => {
+      const cb = ch.getBoundingClientRect();
+      if (cb.width < 1 || cb.height < 1) return false;
+      const hit = document.elementFromPoint(cb.left + cb.width / 2, cb.top + cb.height / 2);
+      return !!hit && !!hit.closest && !!hit.closest('.car-step');
+    });
+    ui.check(hits.length === 0,
+      `at 520px: no chevron is hit-testable (${hits.length} answered a press)`);
+  }
 
   const { art: artNarrow } = parts();
   if (artNarrow) {
