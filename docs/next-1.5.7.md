@@ -2478,7 +2478,32 @@ adjustment, so it would fight muscle memory.
 
 ---
 
-### 17. THE EFFECTS CHAIN'S PILLS WENT INERT — **OPEN, CAUSE NOT ESTABLISHED, 18 Nov 2026**
+### 17. THE EFFECTS CHAIN'S PILLS WENT INERT — **DEFERRED PAST 1.5.7, 29 Nov 2026. NOT WAITING ON WORK — waiting on a RECURRENCE.**
+
+**Daniel's decision, 29 Nov 2026: "Just note it for the future."** It is not a
+1.5.7 item and nothing below is a task.
+
+**READ THIS BEFORE BUDGETING ANY TIME FOR IT**, because the body under here
+reads like something to do before shipping and it is not:
+
+- **Seen twice, and both times a reload cleared it with no code change.**
+- **The cause was never established**, and it needs a LONG session to appear —
+  both sightings followed one. A scenario launches a fresh app and exits in
+  seconds, so the suite cannot reach the state by construction. This is not a
+  gap somebody can close by writing a better test.
+- **What shipped instead is the part that was actionable:** every silent exit
+  in that path is now audible, so the next occurrence reports a REASON rather
+  than presenting a dead control. `pill-always-acts.js` pins the guarantee —
+  a pill press either moves the value or says something, never neither.
+- **So there is nothing to act on until it happens again.** The trigger is a
+  recurrence, not a decision and not a piece of work. If it recurs, the thing
+  to capture is which of the three silent paths below reported itself, because
+  that is the question the shipped change exists to answer.
+
+**NOT CLOSED, and the distinction is the whole reason this file exists.** It
+is unresolved, not finished: a state bug that will recur, with the diagnosis
+half-built and the instrumentation in place to finish it. Closing it would
+say the question was answered; it was not.
 
 **UNVERIFIED by the 20 Nov audit, and unverifiable here by definition.** The
 entry records an intermittent nobody has reproduced; absence from the code is
