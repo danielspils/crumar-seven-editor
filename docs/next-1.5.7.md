@@ -598,12 +598,42 @@ code in `src/`** — only by `library-view-search.test.js`; and the
 comments describe handlers that are gone (`app.js:3698` and the orphan above
 `render()` at `library-view.js:1736`).
 
-**IF THE COUNT IS WANTED BACK, THAT IS A PRODUCT DECISION AND NOT THIS
-ITEM.** Daniel removed it deliberately with reasoning in `d497105`, so
-bringing it back means overturning that, re-wiring a consumer, and inverting
-the test above — at which point the keystroke fix becomes real work with
-something to assert. Recorded here so the next reader does not read "closed"
-as "the count refreshes now".
+**THE COUNT IS REMOVED PERMANENTLY, NOT PENDING — Daniel, 29 Nov 2026.** *"You
+have at most a few dozen patches — the list in front of you is the count."* A
+number beside a short visible list says what the list already says, and
+`.lib-empty` covers the empty case in words. **It would earn its place in the
+hundreds; the library is nowhere near that** — so the condition under which
+this becomes a real feature again is a library an order of magnitude larger,
+not a change of mind about the wording.
+
+**THE DEAD SURFACES WENT WITH IT, same day**, each re-verified as
+zero-consumer immediately before removal rather than on the strength of the
+list above:
+
+| surface | why it was dead |
+| ------- | --------------- |
+| `on.counts(…)` in `render()` | reported to a header deleted by `974d949` |
+| `visibleCount()` | **found during the removal** — its only caller was that line |
+| `state.searchHits` / `searchTotal` | written in three places, read by no code in `src/` |
+| `.lib-count` in `index.html` | styled a span that left with the header |
+
+Plus **three orphan comments**, not two: `app.js`'s `on.counts` note in
+`refreshLibrary`, the one above `render()` in `library-view.js` that broke off
+mid-sentence when `d497105` took its subject, and a third at `app.js:3192`
+describing where the count "moved into" and citing `visibleCount()` by name.
+
+**THE GUARD IS `library-view-search.test.js`'s "the bar carries no count, in
+any state"**, and it needed no change: it reads the rendered markup rather than
+the state, so the plumbing could go out from under it. Two tests that read
+`state.searchHits` were INVERTED rather than deleted — one now pins that no
+list writes a count onto the state, across all three former write-sites, so
+restoring the writes fails instead of passing quietly.
+
+**ONE THING KEPT, DELIBERATELY: the ordering note in `renderList`.**
+`renderBody` builds the list before the bar, which is what made the old "reads
+a render behind" bug impossible. The counters are gone; that property still
+holds and is what this entry sends a reader to check, so the comment stays
+without the code.
 
 ### 9 (original). Merge the two punch lists
 

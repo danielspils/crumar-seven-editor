@@ -3184,12 +3184,6 @@
         await m.action();
         m.close();
       },
-      // THE COUNT MOVED INTO THE LIST'S OWN BAR. It used to be written into
-      // the library header beside the folder button — a header that no longer
-      // exists — and it was already the count of what is ON SCREEN rather than
-      // the folder total, because "36 patch files" over a list of one was
-      // wrong in the way that matters (Daniel, 2026-08-14). The component
-      // draws it now, from the same visibleCount() that fed this.
       // The picker's Instruments tab. A GETTER, read at each render, so it
       // follows the connected unit's table the moment one is read and falls
       // back to the schema when nothing is plugged in (setSoundList). Slots
@@ -3695,9 +3689,6 @@
     const data = await window.sevenAPI.library.list();
     libData = data; // last known state — undo steps capture from it
     libEntries = data.patches;
-    // update() renders, and the render reports both numbers back through
-    // on.counts — the header follows the list, the folder total follows the
-    // button that opens the folder.
     libView.update(data);
     // The bank region derives from the same list — one fetch feeds both.
     rebuildBanks(data.patches);

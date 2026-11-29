@@ -451,10 +451,6 @@
     // reached through its backup.
     const inScope = data.patches.filter(inList);
     const list = inScope.filter((e) => matches(e, state.search));
-    if (String(state.search || '').trim()) {
-      state.searchHits = list.length;
-      state.searchTotal = inScope.length;
-    }
     if (!list.length) {
       return `<div class="lib-empty">${state.search
         ? 'No patches match the search.'
@@ -742,8 +738,6 @@
           entry: f ? byFile.get(f) : null, bank: b.bank, preset: i + 1,
         })));
         const hits = all.filter((x) => x.entry && matches(x.entry, state.search));
-        state.searchHits = hits.length;
-        state.searchTotal = all.filter((x) => x.entry).length;
         return runHead('') + (hits.length
           ? `<div class="lib-group">${hits.map((x) => renderPatchRow(
             x.entry, state, { flat: true, readOnly: true, n: `${x.bank}·${x.preset}` }
@@ -851,9 +845,6 @@
       // backups, and they live under their own tab (Daniel, 2026-08-13).
       .filter(({ s }) => !BACKUP_NAME.test(s.name));
     const kept = q ? mine.filter(({ s }) => (s.name || '').toLowerCase().includes(q)) : mine;
-    // The bar reads these afterwards. Set from the REAL list rather than
-    // recomputed beside it, which is how two counts for one list disagree.
-    if (q) { state.searchHits = kept.length; state.searchTotal = mine.length; }
     const rows = kept
       // SORT FIRST, then number. Numbering before the sort assigned the file's
       // order to rows that were about to be rearranged, so the newest setlist
@@ -1419,17 +1410,20 @@
   // Anything that needs the list's markup calls this. A third copy would go
   // stale the same way.
   function renderList(data, state, sounds) {
-    // HOW MANY THE SEARCH NARROWED TO, set by whichever list below actually
-    // does the narrowing and read by the bar afterwards. Cleared first, so a
-    // list that does NOT filter by search leaves no count rather than an
-    // inherited one — and renderBody builds the list before the bar, which is
-    // what makes reading it here safe.
+    // `state.searchHits` / `state.searchTotal` WERE CLEARED HERE and set by
+    // whichever list below did the narrowing, for the bar to read afterwards
+    // (29 Nov 2026). The bar stopped drawing a number in `d497105`, so for a
+    // fortnight they were written in three places and read by no code in
+    // `src/` at all — only by unit tests of the writing itself, which is a
+    // test pinning behaviour that happens to be there rather than behaviour
+    // somebody decided on.
     //
-    // Taken from the real list rather than recomputed beside it: a replica
-    // cannot fail when the original breaks, and a second count is how two
-    // numbers for one list start to disagree.
-    state.searchHits = null;
-    state.searchTotal = null;
+    // THE ORDERING THEY RELIED ON IS STILL TRUE AND IS WORTH KEEPING WRITTEN
+    // DOWN, because it is what made the old "reads a render behind" bug
+    // impossible and is the thing a reader of `docs/next-1.5.7.md` §9a is sent
+    // here to check: renderBody builds the LIST before the BAR, so anything
+    // the list records is available to the bar in the same pass. Nothing is
+    // evaluated as an argument to renderBody any more.
     if (state.tab === 'backups') {
       return state.backupRun == null
         ? renderBackupList(data, state)
@@ -1722,20 +1716,13 @@
     const fadePicker = window.SevenScrollFade.watchWithin(el, '.pick-body');
     const updateFade = () => { fadeList(); fadePicker(); };
 
-    // How many rows the current tab is showing, in its own units: patches on
-    // Patches, runs on Backups, setlists on Setlists.
-    function visibleCount() {
-      if (state.tab === 'patches') {
-        return data.patches.filter((e) => inList(e) && matches(e, state.search)).length;
-      }
-      if (state.tab === 'backups') return backupRuns(data).length;
-      return data.setlists.filter((s2) => !BACKUP_NAME.test(s2.name)).length;
-    }
-
-    // SINGULAR WHEN THERE IS ONE. "1 setlists" is the kind of thing nobody
-    // reports and everybody notices.
-    // ONLY WHILE A SEARCH IS NARROWING SOMETHING (Daniel, 2026-11-15). The bar
-    // used to carry "9 patches" / "1 setlist" at all times, which is a number
+    // `visibleCount()` STOOD HERE and is gone (29 Nov 2026). It answered "how
+    // many rows is this tab showing", in each tab's own units, for the count
+    // in the library header — and its only caller was the `on.counts` line in
+    // render(), which went at the same time. The comment that used to sit
+    // below it ("SINGULAR WHEN THERE IS ONE", "ONLY WHILE A SEARCH IS
+    // NARROWING SOMETHING") described that count's wording and was already
+    // orphaned, mid-sentence, by `d497105`.
     function render() {
       const viewKey = `${state.tab}:${state.setlistIndex}:${state.backupRun}`;
       const prevList = el.querySelector('.lib-list');
@@ -1785,10 +1772,14 @@
       }
       arriveBackupRows(el);
       updateFade();
-      // What is on screen, for the header above it. The count used to be the
-      // FOLDER total on every tab, so "36 patch files" sat over a list of one
-      // (Daniel, 2026-08-14).
-      if (on.counts) on.counts(visibleCount(), data.patches.filter((e) => !e.invalid).length);
+      // NO `on.counts` HERE ANY MORE (29 Nov 2026). It reported two numbers to
+      // a header that stopped existing in `974d949` and a bar number that went
+      // in `d497105`, so by the time it was removed it had had no consumer for
+      // a fortnight — the zero-consumer shape this file's own history already
+      // names once (the Notes strip). The count is not coming back: a number
+      // beside a list of a few dozen says what the list says, and `.lib-empty`
+      // covers the empty case in words. `visibleCount()` went with it, having
+      // had exactly this one caller.
       // WHAT IS NOW ON SCREEN CHANGED. The detail panel dims when the patch it
       // describes is not in the list, and the list is what just moved — a tab,
       // a run opened, a setlist. Announced here rather than by each of this

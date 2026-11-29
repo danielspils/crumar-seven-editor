@@ -213,21 +213,33 @@ test('clicking inert chrome ends the search and redraws', async () => {
   assert.ok(!searching(m), 'search ended, and the body was rebuilt to say so');
 });
 
-// --- the count beside the search -------------------------------------------
+// --- there is no count beside the search -----------------------------------
 //
-// IT ONLY APPEARS WHILE A SEARCH IS NARROWING SOMETHING (Daniel, 2026-11-15).
-// The bar used to carry "9 patches" at all times — a number beside a list you
-// can already see and count. While searching it answers the question you
-// cannot: how much of the list the search just hid.
+// ~~IT ONLY APPEARS WHILE A SEARCH IS NARROWING SOMETHING (Daniel,
+// 2026-11-15).~~ **THE COUNT IS GONE FOR GOOD (Daniel, 29 Nov 2026):** "You
+// have at most a few dozen patches — the list in front of you is the count."
+// A number beside a short visible list says what the list already says, and
+// `.lib-empty` covers the empty case in words. It would earn its place in the
+// hundreds; the library is nowhere near that.
 //
-// Mounted rather than calling renderBody directly, because the count is passed
-// IN by the live view: a bare renderBody() has no count by design, and a test
-// that called it would assert the absence of something nothing was asked for.
-// ASSERTED ON THE STATE, which is where the honesty lives. The numbers are
-// set by whichever list actually does the narrowing, so they cannot drift from
-// what was rendered — and reading them here needs no test-only method on the
-// view. (renderBody takes the finished label as an argument; the live view is
-// what supplies it.)
+// THE HISTORY, because the same thing was asserted three ways and the third is
+// not a flip-flop. The bar carried "9 patches" at all times, then "3 of 12"
+// while a search narrowed (the one question the list cannot answer by being
+// looked at), then nothing at all from `d497105`. What changed last was not
+// the wording but whether the number exists.
+//
+// ~~ASSERTED ON THE STATE, which is where the honesty lives.~~ The state it
+// was asserted on — `state.searchHits` / `state.searchTotal` — was removed on
+// 29 Nov 2026, having been written in three places and read by no code in
+// `src/` since `d497105`. These tests were its only readers, which made them
+// tests of plumbing rather than of a decision. They are INVERTED here rather
+// than deleted: the first now pins that nothing records a count on the state,
+// so re-adding the writes fails instead of passing quietly.
+//
+// THE GUARD ON THE DECISION IS "the bar carries no count, in any state" below.
+// It reads the rendered markup, not the state, which is why it needed no
+// change when the plumbing went — and it is the one assertion here that must
+// not be weakened.
 const twoPatches = [
   { file: 'a.json', patchIndex: 0, name: 'Rhodes', soundName: 'Tine Piano',
     mtime: 2, params: {}, origin: { kind: 'created', date: '2026-08-15T10:00:00Z' } },
@@ -235,19 +247,35 @@ const twoPatches = [
     mtime: 1, params: {}, origin: { kind: 'created', date: '2026-08-15T10:00:00Z' } },
 ];
 
-test('a search records how many of how many it narrowed to', () => {
-  const state = { tab: 'patches', patchScope: 'all', search: 'tine' };
-  SevenLibraryView.renderBody({ patches: twoPatches, setlists: [], files: 2 }, state);
-  assert.strictEqual(state.searchHits, 1);
-  assert.strictEqual(state.searchTotal, 2);
-});
-
-test('with no search there is nothing to count', () => {
-  // The bar used to say "9 patches" at all times — a number beside a list you
-  // can already see and count.
-  const state = { tab: 'patches', patchScope: 'all', search: '' };
-  SevenLibraryView.renderBody({ patches: twoPatches, setlists: [], files: 2 }, state);
-  assert.strictEqual(state.searchHits, null);
+// INVERTED 29 Nov 2026, with the code, which is the only way a test of this
+// shape may change. These two asserted that a narrowing search wrote
+// `searchHits` / `searchTotal` onto the state and that an idle one cleared
+// them. Nothing in `src/` ever read either, so what they pinned was a write
+// with no reader — and a surviving green test of removed behaviour is proof
+// the removal did not land (CLAUDE.md).
+//
+// ASSERTED ACROSS EVERY LIST THAT USED TO WRITE ONE. There were three
+// write-sites, not one — the flat Patches list, the flattened search inside a
+// backup run, and the setlist list — so a test naming only `patches` would
+// pass with two of the three restored.
+test('no list records a search count on the state any more', () => {
+  const data = {
+    patches: twoPatches,
+    setlists: [{ name: 'Friday', slots: [] }, { name: 'Saturday', slots: [] }],
+    files: 2,
+  };
+  for (const state of [
+    { tab: 'patches', patchScope: 'all', search: 'tine' },
+    { tab: 'patches', patchScope: 'all', search: '' },
+    { tab: 'setlists', search: 'fri' },
+    { tab: 'setlists', search: '' },
+  ]) {
+    SevenLibraryView.renderBody(data, state, []);
+    assert.ok(!('searchHits' in state),
+      `no searchHits written on ${state.tab}/"${state.search}"`);
+    assert.ok(!('searchTotal' in state),
+      `and no searchTotal on ${state.tab}/"${state.search}"`);
+  }
 });
 
 // INVERTED 2026-11-15, with the code, which is the only way a test of this
@@ -256,7 +284,7 @@ test('with no search there is nothing to count', () => {
 // giving setlists a real search later had to come with its own decision about
 // the count. That is this: the list filters by name, so the count is a real
 // answer and is set from the list that actually did the narrowing.
-test('searching setlists narrows the list and counts what it hid', () => {
+test('searching setlists narrows the list, and the narrowing is the point', () => {
   const data = {
     patches: [],
     setlists: [
@@ -269,15 +297,21 @@ test('searching setlists narrows the list and counts what it hid', () => {
   };
   const state = { tab: 'setlists', search: 'fri' };
   const html = SevenLibraryView.renderBody(data, state);
-  assert.strictEqual(state.searchHits, 1, 'one name matched');
-  assert.strictEqual(state.searchTotal, 2, 'out of the two that are yours');
+  // THE FILTERING IS WHAT THIS TEST IS FOR, and it is what survived 29 Nov
+  // 2026. It also asserted the two state counters this list wrote; those are
+  // gone with the count, and the assertion that a backup's own setlist is not
+  // one of yours is kept — it rode on `searchTotal === 2` and now rides on the
+  // list itself, which is the stronger place for it.
   assert.ok(/Friday/.test(html) && !/Saturday/.test(html),
-    'and the list shows only the match');
+    'the list shows only the match');
+  assert.ok(!/Bank 1 setlist/.test(html),
+    "and a backup's own setlist is not a setlist of yours");
 
-  // No search, no count — the bar carries a number only while one is narrowing.
+  // Clearing the search brings the others back.
   const idle = { tab: 'setlists', search: '' };
-  SevenLibraryView.renderBody(data, idle);
-  assert.strictEqual(idle.searchHits, null);
+  const idleHtml = SevenLibraryView.renderBody(data, idle);
+  assert.ok(/Friday/.test(idleHtml) && /Saturday/.test(idleHtml),
+    'and with no search both of yours are listed');
 });
 
 test('a setlist search that matches nothing says so, and does not claim the library is empty', () => {
@@ -300,8 +334,22 @@ test('the bar carries no count, in any state', () => {
     { tab: 'setlists', search: '' },
   ]) {
     const html = SevenLibraryView.renderBody(data, state, []);
-    assert.ok(!/lib-count-right/.test(html), `no count span on ${state.tab}/"${state.search}"`);
+    assert.ok(!/lib-count-right|lib-count/.test(html),
+      `no count span on ${state.tab}/"${state.search}"`);
     assert.ok(!/\d+ of \d+/.test(html), `and no bare "n of m" either on ${state.tab}`);
+    // BOTH FORMATS, because the count had two and this guard only caught one.
+    // MEASURED 29 Nov 2026 while mutation-proving it: re-adding "1 of 2" to
+    // the bar turned this test red on the line above, and re-adding
+    // "2 patches" — the ORIGINAL wording, which `d497105` replaced with
+    // "n of m" — left it green. Half a guard on a decision whose own
+    // reasoning is about that very wording ("a number beside a short visible
+    // list says what the list already says", Daniel, 29 Nov 2026).
+    //
+    // The class check was weak for the same reason: `lib-count-right` had
+    // already stopped existing anywhere, so it could never fire. `lib-count`
+    // is the class that was really there, and it is named here now.
+    assert.ok(!/\d+\s+(patch|patches|setlist|setlists|backup|backups)\b/i.test(html),
+      `and no "n things" count either on ${state.tab}/"${state.search}"`);
   }
 });
 
