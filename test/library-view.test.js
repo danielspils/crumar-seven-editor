@@ -344,7 +344,9 @@ const runData = () => {
 test('a record inside a backup offers no row actions at all', () => {
   // It used to offer "Duplicate to edit" — removed 2026-08-21, when editing a
   // backup stopped needing a copy first: the view follows the instrument, and
-  // drift offers "Save as new patch" straight from the bar. A record is
+  // drift offers a save straight from the bar. (That bar button read "Save as
+  // new patch" until 29 Nov 2026 and reads "Save patch" in every view now —
+  // the destination is named by the dialog, not the label.) A record is
   // read-only and its row now says that by having nothing on it.
   const html = SevenLibraryView.renderBody(runData(),
     { tab: 'backups', backupRun: '2026-08-16', search: '' });

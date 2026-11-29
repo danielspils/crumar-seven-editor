@@ -72,22 +72,40 @@
     const slot = deps.getSlot && deps.getSlot();
     const onFactoryBank = !!slot && slot.bank === 0 && deps.lastTouchedDevice && deps.lastTouchedDevice();
 
-    // A Crumar capture on disk. Editing it in place is refused — it seeds
+    // ~~A Crumar capture on disk. Editing it in place is refused — it seeds
     // every generated patch of its model — so the way to edit it is offered
     // here, BEFORE any editing, rather than turning up as a copy you did not
-    // ask for at save time (Daniel, 2026-08-14).
-    const donorEntry = (deps.getEntries() || []).find(
-      (e) => e.file === target.file && (e.patchIndex || 0) === (target.patchIndex || 0)
-    );
-    // ONE CONTROL, THREE CONTEXTS (Daniel, 2026-08-21).
+    // ask for at save time (Daniel, 2026-08-14).~~
     //
-    //   ON THE SEVEN   "Save as new patch"  ALWAYS available
-    //   Backups        "Save as new patch"  when something has drifted
-    //   Patches        "Save patch"         when something has drifted
+    // `donorEntry` AND `isBackupRecord` AND `savesAsNew` ALL STOOD HERE and
+    // went together on 29 Nov 2026, in that order, because each had exactly
+    // one consumer and they formed a chain: donorEntry fed isBackupRecord,
+    // which fed savesAsNew, which fed the label and `data-save-mode`. Take
+    // the label and the attribute and nothing reads any of them.
     //
-    // The label names the DESTINATION, never "save edits": a backup is not
+    // THE DONOR PROTECTION ITSELF IS NOT AFFECTED and must not be thought to
+    // be: it lives in `canUpdate()` and in `saveLiveToLibrary`, which refuse
+    // a Bank 1 donor on their own lines (see the note at canUpdate — "the
+    // donor test is written out even though a Bank 1 patch is ALSO a backup
+    // record", so the day the record rule changes the donors do not lose
+    // their protection silently). What went from here is only the label's
+    // inference about it.
+    //
+    // ~~ONE CONTROL, THREE CONTEXTS (Daniel, 2026-08-21).~~
+    //
+    //   ~~ON THE SEVEN   "Save as new patch"  ALWAYS available~~
+    //   ~~Backups        "Save as new patch"  when something has drifted~~
+    //   ~~Patches        "Save patch"         when something has drifted~~
+    //
+    // **ONE CONTROL, ONE LABEL, THREE AVAILABILITIES** is the claim now. The
+    // contexts still differ in WHEN the button appears — always on the Seven,
+    // on drift elsewhere — and no longer in what it says.
+    //
+    // ~~The label names the DESTINATION, never "save edits": a backup is not
     // written to and cannot be, so a label promising to save into one would be
-    // describing something the app refuses to do.
+    // describing something the app refuses to do.~~ The DIALOG names the
+    // destination now, which is the whole point of the change: a backup
+    // record's chooser offers Save to Patches and nothing else.
     //
     // ON THE SEVEN is always on because there is no file behind a bank slot to
     // compare against. The app knows only what that slot held at the last
@@ -96,8 +114,6 @@
     // know what the slot contained. An always-available control claims
     // nothing; a drift marker there would be a guess.
     const onSeven = !!(deps.lastTouchedDevice && deps.lastTouchedDevice());
-    const isBackupRecord = !!(donorEntry && donorEntry.origin && donorEntry.origin.kind === 'backup');
-    const savesAsNew = onSeven || isBackupRecord;
     // ON THE SEVEN IT IS JUST "Save patch" NOW, and the two destinations are
     // explained inside the modal instead of being compressed into a label.
     // "Save as new patch" is what Daniel could not read in the moment — "What
@@ -106,10 +122,30 @@
     // the instrument or the computer, and that question belongs where both
     // answers are visible at once.
     //
-    // Elsewhere the label is unchanged: on a backup record "Save as new patch"
-    // names the destination correctly and is the whole truth about what the
-    // button does, a record never being written to.
-    const saveLabel = onSeven ? 'Save patch' : (savesAsNew ? 'Save as new patch' : 'Save patch');
+    // ~~Elsewhere the label is unchanged: on a backup record "Save as new
+    // patch" names the destination correctly and is the whole truth about what
+    // the button does, a record never being written to.~~
+    //
+    // **SUPERSEDED 29 Nov 2026 — IT IS "Save patch" IN EVERY CONTEXT NOW.**
+    // The reasoning above was right and is now SPENT, which is a different
+    // thing from having been wrong: the long label existed to name the
+    // destination back when the dialog behind it did not. It does now. The
+    // chooser says "Save to Patches / saves a copy to the Patches tab" in
+    // words, with the other destinations beside it, so the button was saying
+    // the same thing twice.
+    //
+    // AND SAYING IT IN A COLUMN TOO NARROW TO SHOW IT. `.save-slot` carries
+    // `overflow: hidden`, and in a setlist or on a backup record the engine
+    // column's text track cut "Save as new patch" to "Save as new patc"
+    // (Daniel, on screen). THE LABEL IS THE WRONG THING TO FIX WITH WIDTH:
+    // item 18 settled that geometry four days ago with a measured 104px floor
+    // and a picture that yields, and re-opening it for a string would be the
+    // wrong lever.
+    //
+    // The old comment is kept because it is the record of a label doing a
+    // dialog's job — worth recognising the next time a control's text starts
+    // explaining a destination.
+    const saveLabel = 'Save patch';
 
     const bar = (live, note, kind = '') =>
       `<div class="audition-bar ${live ? 'is-live' : 'is-idle'}">` +
@@ -136,7 +172,19 @@
       // Outlined is NOT disabled. Saving an untouched slot to the library is a
       // real thing to want — it is how an unedited factory preset gets pulled
       // into Patches — and it is what this control has always done here.
-      `<button type="button" id="save-live-btn" data-save-mode="${savesAsNew ? 'new' : 'overwrite'}"` +
+      // `data-save-mode` STOOD HERE and is gone (29 Nov 2026). It reported
+      // `new` or `overwrite` off `savesAsNew`, and it had NO consumer in
+      // `src/` at all — the only reader in the repo was
+      // save-button-contexts.js, so it was a test-only surface and the test
+      // was reading something nothing else read.
+      //
+      // IT HAD ALSO GONE WRONG. It claimed `overwrite` in Patches, which was
+      // an inference the save chooser replaced: from 29 Nov the chooser
+      // decides the destination from the door and the origin, and in Patches
+      // it can offer a patch overwrite or a copy depending on what is open.
+      // An attribute asserting a distinction the app no longer makes is worse
+      // than no attribute, because a test can pass on it.
+      `<button type="button" id="save-live-btn"` +
       `${onSeven
         ? ` class="${live ? 'is-ready' : 'is-quiet'}"`
         : (live ? '' : ' class="is-hidden" tabindex="-1" aria-hidden="true" disabled')}>` +

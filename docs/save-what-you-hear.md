@@ -35,7 +35,17 @@ so a volume change genuinely is part of the patch.
 
 ### One button on screen
 
-`Save patch`. It replaces `Save as new patch` in the ON THE SEVEN view.
+`Save patch`. ~~It replaces `Save as new patch` in the ON THE SEVEN view.~~
+**IN EVERY VIEW as of 29 Nov 2026** — it replaced `Save as new patch` on the
+Seven on 14 Nov and on backup records and in setlists now. The label stopped
+naming the destination because the DIALOG names it, and in a setlist the
+engine column's text track was cutting the long one to "Save as new patc"
+(`.save-slot` carries `overflow: hidden`, so it was cut silently).
+
+**The name modal's confirm button is a different control and still reads
+`Save as new patch`** — it sits in a dialog with room for it and names the
+action being confirmed, which is the one place that wording still earns its
+keep.
 
 - **Outlined** when nothing has changed.
 - **Solid** when the patch has changes.
