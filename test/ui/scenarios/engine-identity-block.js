@@ -202,8 +202,28 @@
     const ab = box(art);
     ui.note('');
     ui.note(`the instrument picture: ${px(ab.width)}x${px(ab.height)}`);
-    ui.check(Math.abs(ab.width - 128) < 1,
-      `still the 128px the carousel was built around (${px(ab.width)})`);
+    // ~~128~~ **160 SINCE 18 Nov 2026** (`62ec64e`, after `c1b6e3d` measured
+    // the headroom). Daniel took the picture UP, deliberately — "I like these
+    // images ... they feel good to the user" — and this assertion was not
+    // updated with it, so the scenario went red that day and stayed red for
+    // eleven days. Found by the full-suite run of 29 Nov, which is the first
+    // one since.
+    //
+    // THE SAME SHAPE AS THE 12b ENTRY, from the other end: a decision landing
+    // somewhere a dependent could not see it. `62ec64e` changed the width and
+    // nothing re-derived the things that assert it.
+    //
+    // IT HAD ALSO BECOME A CONTRADICTION. save-patch-survives-narrow.js
+    // asserts the picture IS 160 at the default pane, so the suite held two
+    // scenarios demanding different widths of the same element — and only one
+    // of them matched the decision on record.
+    //
+    // THE CHECK ITSELF IS STILL WORTH HAVING, which is why this is a number
+    // change and not a deletion: this file's job is "and nothing else moved",
+    // so it needs a figure for the picture. The figure now comes with the
+    // commit that set it.
+    ui.check(Math.abs(ab.width - 160) < 1,
+      `still the 160px Daniel measured and chose (${px(ab.width)})`);
   }
   const params = ui.$$('#detail .params .param');
   ui.note(`parameter rows: ${params.length}`);
