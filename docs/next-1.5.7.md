@@ -3171,3 +3171,59 @@ the guard is. If the intent was genuinely "Clavi only", the guard needs the
 patch's ENGINE, not the presence of a key every patch has. If polling every
 engine is fine, the comment should say so. Either way it is one line, and it is
 not urgent.
+
+---
+
+### 22. THE BOOT LOADER'S `hidden` FLAG IS NOT SET WHEN THE CABLE IS OUT — **OPEN, OBSERVED, 29 Nov 2026**
+
+Found while gating the boot scenarios' hardware assertions, not by looking
+for it. **Harmless on screen** — the loader is invisible in both states — but
+it means `hidden` is not a reliable answer to "is the loader gone", and that
+is a fact about `src/` that was living in a test comment.
+
+**WHAT WAS MEASURED**, in a rendered window:
+
+```
+                 hidden    box
+cable out        false     0x0
+Seven attached   true      0x0
+```
+
+So cable-out the box collapses by some route while the flag stays unset.
+
+**AND THE GATING IN `boot-loader.js` IS THE WORKAROUND FOR THIS, which is why
+the two belong in one entry.** That scenario asserted `el().hidden` and failed
+cable-out after waiting 15009ms; the assertion is now branched on `attached`
+(`57c9e63`). Read apart, those are two unrelated facts — a scenario that
+needed a gate, and a flag that is sometimes unset. They are the same fact:
+**the gate exists because the flag is unreliable in exactly the state the
+scenario could not declare.** If this is ever fixed, that gate is the thing to
+re-examine, because the assertion would then hold in both states and the
+branch would be scaffolding around a solved problem.
+
+**WHAT IS NOT ESTABLISHED: which route collapses the box cable-out.** No
+guess is offered, and the obvious one is only a candidate:
+
+- `src/boot-flag.js:45` sets `data-seven-boot="none"` on `<html>` before
+  `<body>` parses, when `portPresent()` answers no
+- `src/index.html:1585` keys off it:
+  `html[data-seven-boot="none"] .boot-loader { display: none; }`
+
+`display: none` would give a 0x0 box without touching the `hidden`
+attribute, which fits the observation exactly. **That makes it A candidate,
+not THE cause**, and the difference matters because `portPresent()` answers
+no both under `SEVEN_NO_DEVICE` and with a physically absent cable — so this
+path may be doing the work in one case and not the other.
+
+**THE MEASUREMENT NOBODY HAS TAKEN** is the one that would settle it: read
+`data-seven-boot` and the loader's computed `display` inside
+`boot-loader.js`'s own cable-out run. The value is known for the
+`SEVEN_NO_DEVICE` case — `boot-loader-offline.js` reports
+`display "none" · data-seven-boot "none"` — and that is a DIFFERENT path,
+since the flag lies at `_findPort` and short-circuits before the loader ever
+appears. Cable-out, the loader does appear and then goes, so the two cannot
+be assumed to collapse it the same way.
+
+**OPEN, with no fix attached.** Recorded rather than investigated,
+deliberately: the job was to get it out of a scenario comment and into the
+list.
