@@ -74,7 +74,38 @@
     // "instrument", which the suite's old skip test matched; that test is
     // narrowed now, but a reason that only reads correctly next to a
     // particular regex is a reason worth rewriting anyway.)
-    return { skipped: 'the plain slot variant is no longer rendered in either state' };
+    //
+    // AND THE REASON SAID MORE THAN IT KNEW, which nearly became a recorded
+    // finding on 29 Nov 2026. "No longer rendered in either state" was read
+    // as settling index.html's open question of 18 Nov — whether the plain
+    // variant has any reachable state left. IT DOES NOT SETTLE IT, and
+    // `5c31cf6` ("The plain instrument picture is ALIVE — nothing deleted")
+    // is the evidence: select a bank slot, select a library patch, delete
+    // that patch. The two trash sites null `libSelected` themselves, so
+    // `refreshLibrary`'s reset is skipped, `lastTouched` stays 'library'
+    // while `currentPatch()` answers from the device selection, and the view
+    // falls through both `canPickSound` arms. The plain-variant CSS is still
+    // in index.html and the `noPickReason` branch is still in renderer.js.
+    //
+    // WHY NO SCENARIO FINDS IT: the delete is behind
+    // `window.sevenAPI.library.contextMenu()`, a NATIVE Electron menu built
+    // in the main process, and a DOM scenario cannot click one. So the state
+    // is reachable by a PERSON and not by this suite.
+    //
+    // "THE SCENARIO CANNOT REACH IT" IS NOT "IT HAS NO REACHABLE STATE."
+    // Two different claims, and this project has a rule about exactly that
+    // distinction — AN UNDETECTABLE RISK IS NOT A DEMONSTRATED ONE, which is
+    // the same error run the other way: when you find you cannot detect
+    // something, you have learned about your instruments, not the world. The
+    // reason names its own blind spot now, because a skip reason that reads
+    // as a finding is how this nearly became one.
+    return {
+      skipped: 'the stack renders in both states here, so this path cannot '
+        + 'reach the plain variant — which is NOT gone: its entry gesture '
+        + '(delete the selected patch while a bank slot is selected) is '
+        + 'behind a native context menu no DOM scenario can click. See '
+        + '5c31cf6.',
+    };
   }
 
   const save = () => ui.$('#save-live-btn');
