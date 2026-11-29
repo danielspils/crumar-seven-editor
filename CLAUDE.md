@@ -2178,9 +2178,33 @@ The `.top-tab` entry below sat here saying "NOT fixed" for a day after
 `022e615` fixed it, which is this file being the thing CLAUDE.md warns about
 in "A RULE IN THIS FILE IS NOT A RECORD THAT IT WAS DONE".
 
-- **THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE** — on any tab. Logged for
+- ~~**THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE**~~ — on any tab. Logged for
   1.5.7 (Daniel, 2026-11-15); deliberately NOT fixed in the four-tab branch,
   which is visual-only, because the fix is in the shared search paint path.
+
+  **CLOSED 28 Nov 2026 BY DELETION, NOT BY A FIX, and the entry was wrong about
+  the branch from the day it was written.** `974d949` removed the `counts:`
+  handler and `d497105` removed the bar's own "3 of 12" — and `d497105` landed
+  **15 Nov at 13:31, the same day this item was filed**, saying "THE COUNT IS
+  GONE, '9 patches' and the '3 of 12' both". So "deliberately NOT fixed in the
+  four-tab branch, which is visual-only" was false as typed: that branch had
+  just deleted the feature. **The bug is still real on `main`** — the element
+  is at `index.html:3013` and the handler at `app.js:2788` — and there is
+  nothing on `four-tab-nav-wip` to refresh. `countLabel()` does not exist at
+  all any more, and the argument-evaluation staleness it named is structurally
+  impossible now (`renderList` sets the hits, `renderBody` builds the list
+  before the bar). Full measurements, the dead plumbing left behind, and why
+  restoring the count is a product decision rather than a fix:
+  `docs/next-1.5.7.md` §9a.
+
+  **THE TRANSFERABLE PART IS NOT ABOUT COUNTS.** This is the two-list hazard
+  biting from a third direction. The 16 Nov audit was built to catch an item
+  that was done and still read as open; this one read as open, as DEFERRED,
+  and as deferred *for a stated reason that was already untrue* — and the
+  reason was about a branch, which is the one kind of claim a reader cannot
+  check by looking at the item. **When an item is deferred because of where
+  the work lives, name the commit or the file that makes that true**, or the
+  deferral outlives its own premise and nobody can tell.
 
   **ALSO ON THE RELEASE LIST NOW — `docs/next-1.5.7.md` item 9a** (16 Nov
   2026). It was logged FOR 1.5.7 and lived only here for a day, which is the

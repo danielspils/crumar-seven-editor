@@ -535,28 +535,75 @@ is Daniel's call, not a fix.
 
 ---
 
-### 9a. THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE — **OPEN, and it was logged for this release**
+### 9a. ~~THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE~~ — **CLOSED 28 Nov 2026. THERE IS NO COUNT ON THIS BRANCH TO REFRESH.**
 
-**Carried over from `CLAUDE.md`'s "Smaller things still open" on 16 Nov 2026,
-which is where it had been living alone.** Daniel logged it for 1.5.7 on
-15 Nov and it never reached this file — the single clearest thing the audit
-was looking for.
+**Closed by DELETION, not by a fix** — `974d949` ("The shell: four tabs, one
+list on screen") removed the consumer and `d497105` ("The list view's top
+line: open search, folder icon, no count") removed the bar's own number. Both
+are on `four-tab-nav-wip`. Nothing was repaired; the thing that was stale
+stopped existing.
 
-The count ("3 of 12") is drawn into `.lib-bar` by `renderBody`, and it only
-appears WHILE a search is narrowing something, which was the point of it
-(`2f727c5`). But **typing does not call `render()`**: the input handler
-repaints `.lib-list` alone, deliberately, because a full render replaces the
-field being typed in and takes the caret with it. The bar is never touched,
-so the one number whose whole job is to answer "how much did that hide?" is
-stale from the keystroke before, or absent.
+**AND THE DEFERRAL'S PREMISE WAS ALREADY FALSE WHEN IT WAS WRITTEN, which is
+the part worth keeping.** This entry says the fix was held back because the
+four-tab branch is "visual-only". `d497105` landed **15 Nov at 13:31** — the
+same day Daniel logged the item — and its message says plainly: *"THE COUNT
+IS GONE, '9 patches' and the '3 of 12' both, along with its parameter."* So
+the branch was not visual-only in this respect at all. It had deleted the
+feature the item is about, on the day the item was filed, and the item was
+carried for thirteen days as deferred work on a branch that had already
+resolved it the other way.
 
-It is also why **`countLabel()` reads a render behind**: it is evaluated as
+**MEASURED ON THE BRANCH, 28 Nov 2026** — this is the evidence, and it is
+what stops the fix being written against a count that is not there:
+
+| what | `main` | `four-tab-nav-wip` |
+| ---- | ------ | ------------------ |
+| `<span id="library-count">` | `index.html:3013` | **absent** |
+| `counts:` handler in `libHandlers` | `app.js:2788`, sets `libCount.textContent` | **absent** (removed by `974d949`) |
+| `"3 of 12"` in `.lib-bar` | drawn by `renderBody` | **absent** (removed by `d497105`) |
+| `on.counts(…)` call | `library-view.js:1386` | `library-view.js:1791` — **still there, calling nothing** |
+
+**SO THE BUG IS REAL ON `main` AND UNREACHABLE HERE.** The entry was never
+wrong about main; it was wrong about which tree the release ships from. A fix
+that fired `on.counts` from the input handler would be a call into a void on
+this branch, and the UI scenario that was asked for — assert the count
+matches the visible row count after every keystroke — cannot assert anything,
+because there is no count rendered to read.
+
+**A TEST ON THIS BRANCH ASSERTS THE ABSENCE**, which is the cheapest proof
+that the deletion was a decision and not an accident:
+`test/library-view-search.test.js:295`, *"the bar carries no count, in any
+state"*. Restoring the number would turn that red. What the count's one real
+job was — telling "nothing matched" apart from "nothing rendered" — is each
+list's own `.lib-empty` line, in words (`d497105`).
+
+~~It is also why **`countLabel()` reads a render behind**: it is evaluated as
 an ARGUMENT to `renderBody`, so it reports the hits the PREVIOUS render left
-on `state`.
+on `state`.~~ **NOT TRUE ANY MORE, and it is not true in two separate ways.**
+`countLabel()` does not exist — it survives only in this file and in
+CLAUDE.md, and `git log -S` puts its removal in `d497105`. And the
+argument-evaluation staleness it described is now structurally impossible:
+`state.searchHits` / `state.searchTotal` are cleared at the top of
+`renderList` and set by whichever list actually narrows, and `renderBody`
+builds the list BEFORE the bar — the comment at `library-view.js:1425` says
+that ordering is what makes reading them safe. Nothing is evaluated as an
+argument any more.
 
-**Both halves want fixing together, and the fix has to keep the caret.**
-Deliberately NOT done in the four-tab branch, which is visual-only, because
-it lives in the shared search paint path.
+**WHAT IS LEFT BEHIND IS DEAD PLUMBING, and it is Daniel's call, not a fix**
+(three zero-consumer surfaces, the tell CLAUDE.md names after the Notes
+strip): the `on.counts(…)` call at `library-view.js:1791`;
+`state.searchHits` / `searchTotal`, set in three places and read by **no
+code in `src/`** — only by `library-view-search.test.js`; and the
+`.lib-count` CSS rule at `index.html:1901`, which now styles nothing. Two
+comments describe handlers that are gone (`app.js:3698` and the orphan above
+`render()` at `library-view.js:1736`).
+
+**IF THE COUNT IS WANTED BACK, THAT IS A PRODUCT DECISION AND NOT THIS
+ITEM.** Daniel removed it deliberately with reasoning in `d497105`, so
+bringing it back means overturning that, re-wiring a consumer, and inverting
+the test above — at which point the keystroke fix becomes real work with
+something to assert. Recorded here so the next reader does not read "closed"
+as "the count refreshes now".
 
 ### 9 (original). Merge the two punch lists
 
@@ -714,15 +761,17 @@ and finds the bug list instead. Their true states are marked on each.
 The point of the audit, and the half that matters more than the corrected
 headings. These are real and none of them is written down here.
 
-**1. THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE — and it was explicitly
-logged FOR 1.5.7.** CLAUDE.md records it (Daniel, 15 Nov) and says it was
-deliberately NOT fixed in the four-tab branch because the fix is in the shared
-search paint path. It is not in this file at all. Typing repaints `.lib-list`
-alone — on purpose, because a full render takes the caret with it — so the one
-number whose job is "how much did that hide?" is a keystroke stale or absent.
-`countLabel()` also reads a render behind, because it is evaluated as an
-argument to `renderBody`. Both halves want fixing together, and the fix has to
-keep the caret.
+**1. ~~THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE~~ — and it was explicitly
+logged FOR 1.5.7.** **CLOSED 28 Nov 2026 — see §9a above, which carries the
+measurements.** The audit was right that the item was missing from this file.
+It was wrong, as CLAUDE.md was, about the state of the branch: `d497105` had
+deleted the count on 15 Nov, hours after the item was logged, so what reads
+here as thirteen days of deferral was thirteen days of describing a feature
+that was already gone. ~~`countLabel()` also reads a render behind~~ — that
+function does not exist either, and the staleness it named is now structurally
+impossible. **The bug is still live on `main`**; it is unreachable on the
+branch the release ships from, and restoring the count is a product decision
+rather than this item.
 
 **2. `package.json` still says 1.5.6.** No version bump, on a branch carrying
 78 commits of the 1.5.7 release.
