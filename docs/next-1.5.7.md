@@ -2101,9 +2101,40 @@ line stands.
 
 ---
 
-### 12b. The picture still sets the block's height — **OPEN**
+### 12b. ~~The picture still sets the block's height~~ — **CLOSED 29 Nov 2026, BY A DECISION THAT WENT THE OTHER WAY**
 
-Daniel, after raising it three times and not being happy with any answer yet:
+**The item did not expire. It was answered in the opposite direction by work
+that did not know it was answering it.** This entry's unresolved trade was
+"the parameters only move up if the picture gets smaller". On 18 Nov Daniel
+made the picture **bigger** — 128px to 160px (`62ec64e`, after `c1b6e3d`
+measured the headroom and changed nothing) — because *"I like these images …
+they feel good to the user."* The only lever this entry had was a smaller
+picture, and there is now a larger one. Nothing is left to decide.
+
+**THAT IS THE SAME FAILURE THE 20 Nov AUDIT FOUND EIGHT TIMES**: a decision
+landing somewhere the open item could not see it. `62ec64e` never pointed
+back here, and this entry went on offering "134, 110 and 90 to look at" for
+eleven days after the answer was 160.
+
+**AND THE TIMELINE IS TIGHTER THAN IT LOOKED — MEASURED 29 Nov 2026.** It was
+reported to me as 19 Nov and a nine-day gap; neither is right, and the true
+figures make the point harder rather than softer:
+
+```
+18 Nov 17:02   f95c2e5  the list moves into the repo, this entry OPEN
+18 Nov 19:16   c1b6e3d  measure the headroom for a bigger picture
+18 Nov 19:33   62ec64e  the picture box goes to 160 x 160
+```
+
+**Two hours and thirty-one minutes.** The entry was committed to git saying
+the trade was unresolved and was contradicted the same evening, by the same
+person, in the same working session. The entry's own text is older than that
+commit — the list lived in gitignored `out/` until `f95c2e5`, and this entry
+cites "(Claude, 17 Nov)" — so the authoring gap is about a day. Either way it
+is not nine, and a gap of hours inside one session is a worse result than a
+gap of days: there was no interval in which anyone could have noticed.
+
+~~**OPEN.**~~ Daniel, after raising it three times and not being happy with any answer yet:
 "I'm not happy with it so we'll have to figure it out once everything has
 settled. I don't want to touch too many things."
 
@@ -2127,11 +2158,17 @@ against about 109px of text. So removing a line redistributes slack and moves
 nothing he can see. `b8f78ee` documented this when it tightened the gap above
 Save patch from 14px to 6px.
 
-**The trade, unresolved:** the parameters only move up if the picture gets
-smaller — roughly 30-50px off it to gain "a couple of lines". The picture is
-what makes that pane read as an instrument rather than a form. Offer him 134,
-110 and 90 to look at rather than arguing it, the way the three gutters were
-settled.
+~~**The trade, unresolved:**~~ **THE TRADE, DECIDED — see the heading.** The
+parameters only move up if the picture gets smaller — roughly 30-50px off it
+to gain "a couple of lines". The picture is what makes that pane read as an
+instrument rather than a form. ~~Offer him 134, 110 and 90 to look at rather
+than arguing it, the way the three gutters were settled.~~ He was never
+offered 134/110/90; he went to 160 instead, which answers the trade by
+refusing it. **The measurement under it still holds and is why anyone
+believes the diagnosis**: `.engine-stage` is the taller side of the block, so
+tightening the text redistributes slack and moves nothing visible. That was
+true at 134, is more true at 160, and is the reason a future request to
+"pull the parameters up" has to start with the picture.
 
 **One correction already accepted (Claude, 17 Nov):** the earlier objection
 that the location line is "the only thing telling you which slot this came
@@ -2306,10 +2343,24 @@ before this is called done.
 
 ---
 
-### 16. SLIDER RESET SHORTCUT — **PARKED, 18 Nov 2026**
+### 16. ~~SLIDER RESET SHORTCUT~~ — **CLOSED 29 Nov 2026. Daniel: "Get rid of this. Too much work for a simple feature."**
 
-Daniel asked for a modifier-click on a slider to return it to a known value,
-for editing rather than live use. Parked to revisit, not rejected.
+**IT WAS THE DEFAULTS THAT KILLED IT, NOT THE GESTURE**, and that distinction
+is the whole reason this body is kept. The gesture is one line and one
+modifier. What makes it expensive is that the app has no defaults to return a
+slider to: `defaultFor` answers for **8 of 27 sounds** and `null` for the
+other 19, so the shortcut would work on under a third of the library and do
+nothing, silently, on the rest — one gesture with two behaviours depending on
+what happens to be loaded.
+
+**SO IF FACTORY VALUES EVER LAND FOR ALL 27 SOUNDS, THIS BECOMES CHEAP
+AGAIN.** That is the condition to watch, and it is not in this project's
+hands: Bank 1 is the only readable source of factory numbers on an instrument
+whose protocol has no default opcode, and Bank 1 holds eight presets. A unit
+with different expansions would not help — it would have a different eight.
+
+~~Parked to revisit, not rejected.~~ Daniel asked for a modifier-click on a
+slider to return it to a known value, for editing rather than live use.
 
 **The blocker is evidence, not effort.** `defaultFor` (src/defaults.js)
 returns a factory default for the eight Bank 1 sounds ONLY — they come from
