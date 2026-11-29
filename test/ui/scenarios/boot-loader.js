@@ -147,9 +147,34 @@
     ? `the loader was UP when this script began, and cleared ${waited}ms later`
     : 'the loader had already cleared before this script began');
 
-  ui.check(el().hidden,
-    `the boot loader is hidden once the read has resolved`
-    + (startedUp ? ` (waited ${waited}ms)` : ''));
+  // GATED ON `attached` SINCE 29 Nov 2026, and it is the second assertion in
+  // this file that needs hardware — see the corrected note further down.
+  //
+  // THIS FAILED CABLE-OUT FOR A PRECONDITION THE FILE NEVER DECLARED. The
+  // `hidden` flag is set when the READ RESOLVES, and with no port on the bus
+  // there is no read to resolve, so the scenario waited 15009ms and found
+  // `hidden=false`. That is not a defect this file can report: it fails for
+  // the absence of an instrument, which is exactly the shape CLAUDE.md warns
+  // about from the other direction — a scenario must skip or branch for a
+  // precondition it cannot control, never fail for one.
+  //
+  // WHAT IS ASSERTED EITHER WAY is the next line: the loader ends with NO
+  // BOX. That is the consequence a player can see, and it holds with the
+  // cable out — measured 0x0 in both states.
+  //
+  // WORTH KNOWING, AND DELIBERATELY NOT CHASED HERE: cable-out the loader
+  // ends `0x0` with `hidden=false`, so the box collapses by some other route
+  // while the flag stays unset. Attached, the flag is set. That difference in
+  // MECHANISM is a question about src/, and this commit does not touch src/.
+  if (attached) {
+    ui.check(el().hidden,
+      `the boot loader is hidden once the read has resolved`
+      + (startedUp ? ` (waited ${waited}ms)` : ''));
+  } else {
+    ui.note('no instrument: the `hidden` flag waits on a read that cannot'
+      + ' resolve, so only the no-box check below runs'
+      + (startedUp ? ` (waited ${waited}ms)` : ''));
+  }
   const box = el().getBoundingClientRect();
   ui.note(`loader box ${px(box.width)}x${px(box.height)} · hidden=${el().hidden}`
     + ` · instrument ${attached ? 'attached' : 'NOT attached'}`);
@@ -193,11 +218,24 @@
   ui.check(marksOnScreen.length === 1,
     `exactly one logo mark is rendered after the landing (${marksOnScreen.length})`);
 
-  // THE ONLY ASSERTION THAT NEEDS HARDWARE. With an instrument attached the
-  // loader really ran during this launch, so the mark carries the artwork it
-  // was filled with — evidence the boot path executed, not just that the
-  // overlay is tidy now. Without one there was nothing to read, which is
-  // boot-loader-offline.js's subject rather than this file's.
+  // ~~THE ONLY ASSERTION THAT NEEDS HARDWARE.~~ **IT WAS NOT, AND THE LABEL
+  // IS WHAT LET THAT THROUGH** (corrected 29 Nov 2026). The `hidden` check
+  // above needs hardware too — it waits on a read that cannot resolve without
+  // a port — and it was not behind any gate, so this file failed cable-out
+  // for a precondition it never declared. The claim was true when written and
+  // stopped being true when that assertion was added; nobody re-read the
+  // label, because a label like this is read as a fact about the file.
+  //
+  // THERE ARE TWO NOW, both branched on `attached`. If a third arrives, this
+  // comment is the thing to update in the same breath — "a wrong conclusion
+  // recorded as settled is worse than no comment, because it stops the next
+  // person looking" (CLAUDE.md).
+  //
+  // THIS ONE: with an instrument attached the loader really ran during this
+  // launch, so the mark carries the artwork it was filled with — evidence the
+  // boot path executed, not just that the overlay is tidy now. Without one
+  // there was nothing to read, which is boot-loader-offline.js's subject
+  // rather than this file's.
   if (attached) {
     ui.check(mark().innerHTML.trim() !== '',
       'the mark was filled during this launch, so the real boot path ran');

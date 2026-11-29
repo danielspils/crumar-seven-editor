@@ -43,10 +43,35 @@
     ? `the line appeared ${seenAt}ms in: "${seen}"`
     : 'no line appeared before the read resolved');
 
-  ui.check(seen === 'Reading the instrument…',
-    `a long read says what it is waiting on (saw ${seen ? `"${seen}"` : 'nothing'})`);
-  ui.check(st.classList.contains('is-late') || mark.classList.contains('is-lit'),
-    'and it is the late class that reveals it, so it fades rather than snapping');
+  // GATED ON `attached` SINCE 29 Nov 2026. This file had no notion of the
+  // instrument at all and asserted a line that only a READ can produce, so
+  // cable-out it failed for a precondition it never declared — "no line
+  // appeared before the read resolved", which is the correct behaviour when
+  // there is nothing to read.
+  //
+  // THE SAME FIX AS boot-loader.js AND FOR THE SAME REASON, not requireDevice:
+  // everything above this point — the threshold flag taking effect, the
+  // overlay being up, the mark's climb — is CSS and DOM that needs no
+  // instrument, and gating the whole file would lose that on every run
+  // without a Seven on the desk, which is most of them.
+  const st0 = await window.sevenAPI.midi.status();
+  const attached = !!st0 && st0.state === 'connected';
+  ui.note(`instrument ${attached ? 'attached' : 'NOT attached'}`);
+
+  if (attached) {
+    ui.check(seen === 'Reading the instrument…',
+      `a long read says what it is waiting on (saw ${seen ? `"${seen}"` : 'nothing'})`);
+    ui.check(st.classList.contains('is-late') || mark.classList.contains('is-lit'),
+      'and it is the late class that reveals it, so it fades rather than snapping');
+  } else {
+    // THE INVERSE IS STILL WORTH ASSERTING, so this branch is not a hole: with
+    // no read to be slow about, the late line must not appear either. A line
+    // saying "Reading the instrument…" with no instrument on the bus would be
+    // the app claiming to be waiting on something that is not there.
+    ui.check(seen === null,
+      `no instrument, so nothing claims to be reading one (saw ${seen ? `"${seen}"` : 'nothing'})`);
+    ui.note('no instrument: the "says what it is waiting on" pair needs a real read');
+  }
 
   // IT GOES WHEN THE INSTRUMENT ANSWERS. A line still saying "reading" next
   // to a mark at full brightness would be the app contradicting itself.
