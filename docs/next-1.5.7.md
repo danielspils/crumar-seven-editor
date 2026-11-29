@@ -1597,21 +1597,42 @@ anything on the Seven, then try to navigate away again. The second attempt must
 show "Discarding Edits" — a dialog that TELLS rather than asks, where every way
 out means go. If it asks anything, or refuses to let him leave, it is wrong.
 
-### B3. --text-dim in light mode — **OPEN**: committed PROVISIONAL, Daniel has not seen it running
+### B3. ~~--text-dim in light mode~~ — **CLOSED 29 Nov 2026. Daniel looked at it running and it reads right.**
 
-**UNVERIFIED by the 20 Nov audit — this one cannot be settled from the code.**
-The value is in the stylesheet, so "is it there" is answerable and "does it
-read right in light" is not: the entry's own condition is Daniel looking at it
-running. State left alone.
+**WHAT CLOSED IT WAS A PERSON LOOKING, and that is worth naming rather than
+glossing.** Not a test, not a measurement — the entry was never waiting on
+either. The number was never in doubt: `#78715f` clears 4.5:1 at **4.59:1**
+and that was true the day it was committed. What was in doubt was whether the
+darker ink makes row numbers pull more attention than they should, and the
+only instrument for that question is Daniel's eye on a running app in light
+mode.
+
+He checked it on hardware on 29 Nov, in light mode, at the two places this
+entry names — **the row numbers and the unselected tab labels** — and said it
+looks right. `20d767b` is no longer provisional.
+
+**THE NEXT PROVISIONAL COLOUR COMMIT WILL SIT IN EXACTLY THIS STATE**, so the
+shape is worth recognising: a contrast ratio is checkable in CI and settles
+nothing about whether a thing looks right, so an entry whose condition is
+"somebody looks at it" cannot be closed by any amount of further work. It
+waits, and the only useful thing to do with it is to put it in front of the
+person who can answer. Fourteen days from commit to close here, all of it
+waiting for a look.
+
+~~**UNVERIFIED by the 20 Nov audit — this one cannot be settled from the
+code.**~~ That audit was right about why it could not settle it, and the
+reasoning is kept: the value is in the stylesheet, so "is it there" is
+answerable and "does it read right in light" is not.
 
 `#8a8375` on `--bg` measures 3.16:1 against the 4.5 small text needs. It has
 been failing since before the palette work; it was not introduced by it. It
 carries the row numbers and the unselected tab labels.
 
 `#78715f` clears it at 4.59:1 and holds the hue. Committed 15 Nov as
-`20d767b`, marked PROVISIONAL — Daniel has not yet looked at it running, and
-the open question is whether the darker ink makes row numbers pull more
-attention than they should. The number is not in doubt; the look is.
+`20d767b`, ~~marked PROVISIONAL — Daniel has not yet looked at it running~~,
+and the open question was whether the darker ink makes row numbers pull more
+attention than they should. ~~The number is not in doubt; the look is.~~ The
+look is settled too, as of 29 Nov — see the heading.
 
 ### B4. The boot connection time — **DONE: measured twice (`a8fc03e`, `7842c8e`)**
 

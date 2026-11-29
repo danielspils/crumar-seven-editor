@@ -588,6 +588,50 @@ preconditions a plain run cannot satisfy (`donation-ask` needs
 `transfer-hold-roundtrip` needs `SEVEN_WRITE_BANK` because it writes to
 the instrument).
 
+### THE HARDWARE PASS OF 29 Nov 2026 — what it settled, and what it did not
+
+**WRITTEN DOWN THE SAME DAY ON PURPOSE.** The backup grid sat on an
+"unverified" list for one report after Daniel had already run it, for no
+reason other than that nobody had said — so this is the record, taken at the
+time, rather than something to re-derive later.
+
+**VERIFIED ATTACHED, Daniel's unit, FW 1.37:**
+
+| what | result |
+| ---- | ------ |
+| a full 32-slot backup through the new grid wiring (`a53a162`) | worked |
+| the save flow, from both doors | worked |
+| the Bank 1 two-row case | worked |
+| Send to Seven | worked |
+| light mode, including B3's `--text-dim` | reads right |
+| the carousel at full opacity | no change wanted |
+
+The full UI suite the same day, with the Seven attached, ran **86 passed, 5
+failed, 9 skipped** — and none of the five was a defect: four were the
+CoreMIDI `-304` client refusal over roughly 100 launches (two of them PASS
+when re-run alone and two SKIP on their own preconditions, which `-304` had
+killed them before they could evaluate), and the fifth is `slot-row-measure`,
+the known red left that way by decision.
+
+**STILL UNVERIFIED ON HARDWARE, and this half is the point of writing the
+other half down:**
+
+- **the save chooser's two library-origin guard cases** — `Overwrite
+  “<name>”` reached from the leave guard on a patch of your own, and the
+  backup-record case. Both are new on 29 Nov and both skip without an
+  instrument; the bank-slot case IS covered, and it is the one guard case
+  whose rows did not move, so the suite's green says less here than it looks.
+- **`switch-patch-guard`'s three inverted assertions** — the sub's exact
+  text, its rendered height, and the real dialog carrying `is-save`. Green
+  against the same `rowsHtml` in `save-flow`, so probably right; not proven.
+- **the narrow pane at ~520px** — item 18's fix and the chevron collapse are
+  measured in a rendered window, which is not the same as somebody dragging
+  the divider.
+- **`boot-loader.js` and `boot-status-late.js` CABLE OUT** — the half the
+  gating of `57c9e63` was written for. The attached half is proven and the
+  cable-out half is not, which is the wrong way round for a change about the
+  cable being out.
+
 **BANK 1 IS BACKED UP LIKE ANY OTHER, and should stay that way.** It comes
 up because the bank is locked, and the lock is on WRITING: the Seven
 refuses a store into Bank 1, and the app blocks it as a destination in
