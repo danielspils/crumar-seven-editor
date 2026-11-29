@@ -3828,7 +3828,35 @@
          the text column to 0 (`cols=0px 358px`, measured) came from a
          PERCENTAGE width resolving against a track sizing itself to it. A
          fixed 128 resolves in one pass. */
-      grid-template-columns: minmax(0, 1fr) auto;
+      /* TRACK 1 HAS A FLOOR SINCE 29 Nov 2026 (item 18), AND THE FLOOR IS
+         THE FIX. At a 520px pane this block falls to 147px; `minmax(0, 1fr)`
+         permits zero, so track 1 absorbed the whole shortfall — measured
+         `0px 250px`, .save-slot 0 wide, its 86px label clipped out of sight
+         by `overflow: hidden`, and `elementFromPoint` at the button's centre
+         answering a carousel chevron. A control that vanished silently, in
+         the one place a player keeps work.
+         A CONTROL THAT DISAPPEARS IS WORSE THAN A SMALLER INSTRUMENT
+         (Daniel, 29 Nov 2026), so the text side is the side that is
+         guaranteed and the picture is what yields.
+         104px, NOT MORE, AND THAT NUMBER IS MEASURED. Track 1 settles at
+         108px at the default pane, so any floor at or below 108 is
+         invisible there — `1fr` still wins. 112 was tried first and moved
+         the default: tracks went `108px 250px` -> `112px 246px` and the
+         picture slid 4px right, which is a decision of Daniel's that this
+         change was required to leave alone. 104 leaves 4px of headroom
+         against that 108 and keeps Save patch's 86px label plus its
+         padding.
+         `min(104px, 100%)` so the floor cannot itself overflow a container
+         narrower than the floor. The percentage is safe HERE and is not the
+         trap the note above describes: it resolves against this grid's own
+         definite width, not against a track that is sizing itself to its
+         contents.
+         TRACK 2 IS `minmax(0, auto)` so the picture's track can shrink
+         below max-content at all. That half is what makes the picture YIELD
+         rather than overflow its cell; it does not save the button. Proven
+         separately — see save-patch-survives-narrow.js, where removing the
+         floor turns the 520px assertions red with this still in place. */
+      grid-template-columns: minmax(min(104px, 100%), 1fr) minmax(0, auto);
       column-gap: 16px;
       /* FOUR ROWS, AND THE FOURTH IS EMPTY ON PURPOSE (17 Nov 2026).
          THE BUG THIS FIXES was invisible in a box measurement and obvious on
@@ -3961,7 +3989,11 @@
          THE SAME FACTOR FOR EVERY DRAWING, because the box is SQUARE: both
          constraints scale together, so a drawing's proportions cannot change
          which one binds. */
-      float: none; width: 160px; margin: 0 17px 6px;
+      /* 160 IS NOW A MAXIMUM, NOT A FIXED WIDTH (29 Nov 2026, item 18). It
+         is still exactly 160 at the default pane — measured before and
+         after — and it gives way when the column cannot hold it, so
+         Save patch keeps a box to be pressed. */
+      float: none; width: 160px; max-width: 100%; margin: 0 17px 6px;
     }
     /* THE PLAIN VARIANT KEEPS ITS OWN SHAPE — the one a library patch gets,
        where there is no picker. 363/512 at 128 wide, as before the stage: the
@@ -4120,8 +4152,18 @@
       /* SQUARE, and it must stay square: the width above is 160 and this is
          what makes every drawing grow by the same factor whichever way it is
          proportioned. If these two ever differ, the relative scale between
-         instruments stops being preserved. */
-      height: 160px;
+         instruments stops being preserved.
+         SO THE SQUARE IS NOW STATED AS AN INVARIANT RATHER THAN AS A SECOND
+         COPY OF THE NUMBER (29 Nov 2026, item 18). `height: 160px` was a
+         literal that happened to equal the width; the moment the width
+         became a maximum that can yield in a narrow pane, a fixed height
+         would have made the box 120x160 — breaking the very property this
+         comment exists to protect, and breaking it silently, since every
+         box measurement at the default width still reads 160x160.
+         `aspect-ratio` makes the square follow the width by construction,
+         which is the same reasoning as "assert the value MATCHES THE
+         SOURCE" in CLAUDE.md: one definition, not two that can drift. */
+      aspect-ratio: 1 / 1;
     }
     /* THE SIZE ONLY. Where a card SITS is the stack's business and is set in
        one place further down (left/top 50% with a centring translate); this

@@ -2459,7 +2459,85 @@ returning early it reproduces the report exactly (`device 0 -> 0 · pill "OFF"
 
 ---
 
-### 18. SAVE PATCH IS CLIPPED TO ZERO WIDTH IN A NARROW PANE — **OPEN, PRE-EXISTING, found 18 Nov 2026**
+### 18. ~~SAVE PATCH IS CLIPPED TO ZERO WIDTH IN A NARROW PANE~~ — **FIXED 29 Nov 2026**
+
+**MEASURED BEFORE AND AFTER, at 520px and at the default pane:**
+
+```
+                     before            after
+default  tracks      108px 250px       108px 250px     unchanged
+         picture     160x160           160x160         unchanged
+         .save-slot  108 (scroll 108)  108             unchanged
+520px    tracks      0px 250px         104px 27px
+         .save-slot  0 (scroll 86)     104 (scroll 104)
+         press lands div.engine-stage  button.is-quiet
+         picture     160x160           0x0
+```
+
+**THE DEFAULT PANE IS UNTOUCHED, which was the condition on this fix.** 160px
+is Daniel's measured decision (`c1b6e3d`, `62ec64e`) and nothing about it
+moved: same tracks, same picture, same slot width, same x.
+
+**THE MECHANISM, CONFIRMED BY MEASUREMENT — AND THE PROPOSED FIX WAS NOT THE
+FIX.** The brief's reading was that the picture holds 160 while
+`minmax(0, 1fr)` absorbs the shortfall, and that letting the picture shrink
+would therefore save the button. The first half is right. **The second half
+is wrong, and it was tested rather than assumed:** making the picture yield
+took it from 160 to 75x75 at 520px and left `.save-slot` at **0 wide
+anyway**, because `1fr` with a zero minimum loses to the picture's track
+whatever that track asks for. What saves the button is a **floor on track 1**
+— `minmax(min(104px, 100%), 1fr)`. The picture yielding is a separate,
+genuine improvement that stops it overflowing its cell; it is not what fixes
+the bug.
+
+**104px IS MEASURED, NOT CHOSEN.** Track 1 settles at 108px at the default,
+so any floor at or below 108 is invisible there. **112 was tried first and
+moved the default** — `108px 250px` → `112px 246px`, with the picture sliding
+4px right — which is exactly the harm this fix was forbidden to do. Recorded
+because the number looks arbitrary and is not.
+
+**TWO QUESTIONS THE BRIEF ASKED, ANSWERED:**
+
+- **Does the picture overflow its cell at 520px?** **No, and there is no
+  second defect hiding behind this one.** The `auto` track sized itself to the
+  picture (250px) and overflowed the 147px BLOCK; the picture stayed inside
+  the cell it was given. The brief's arithmetic (210px of demand) was close
+  but the shape was different: the picture never lost, the text column paid
+  the entire bill.
+- **Does the carousel survive the picture shrinking?** **Yes.**
+  `carousel-caption`, `carousel-stack`, `fx-head-fits`, `picture-box-headroom`,
+  `panel-reach`, `pane-geometry` and `one-list-on-screen` are all green
+  untouched. The one thing that did need changing is recorded below.
+
+**THE SQUARE WAS A SECOND COPY OF THE NUMBER, AND THAT WAS THE REAL HAZARD
+HERE.** `.engine-carousel` carried `height: 160px` beside the width's 160 —
+two literals that happened to agree, with a comment saying they must never
+differ or "the relative scale between instruments stops being preserved". The
+moment the width became a maximum that can yield, a fixed height would have
+made the box **120x160 in a narrow pane** — breaking the very property that
+comment protects, and breaking it **silently**, since every measurement at the
+default width still reads 160x160. It is `aspect-ratio: 1 / 1` now, so the
+square follows the width by construction. Same reasoning as "assert the value
+MATCHES THE SOURCE": one definition, not two that can drift.
+
+**STILL OPEN, AND IT IS DANIEL'S CALL, NOT A DEFECT:** the picture now
+degrades to nothing at the narrow end. Measured sweep:
+
+```
+pane  747  700  660  620  580  560  540  520
+pic   160  151  111   71   31   11    0    0
+```
+
+Save patch is reachable and unclipped at every one of those widths. But below
+about 620px the picture is too small to read as an instrument, and below ~545
+it is **absent while its 26px of chevron padding and its chevrons remain** —
+which is not "a smaller instrument", it is an empty frame. That is the
+one-column-stack threshold the brief named as a bigger change and Daniel's
+decision. **Nothing was invented for it here.** The fix as it stands is
+strictly better than the bug at every width, so it ships; the threshold is a
+separate choice.
+
+### 18 (original). SAVE PATCH IS CLIPPED TO ZERO WIDTH IN A NARROW PANE — found 18 Nov 2026
 
 Measured by `picture-box-headroom.js` while sizing the picture box, **before
 any change in that pass**:
@@ -2490,6 +2568,28 @@ button, and both only ever see it at the default width.
 So the shape of the hole: a region is covered at one width and a width is
 covered for one region, and the intersection is nobody's. Worth remembering
 before trusting that "the save flow is well covered" — it is, at 747px.
+
+**THAT PARAGRAPH IS THE MOST REUSABLE THING IN THIS ENTRY AND THE HOLE IS NOW
+CLOSED** (29 Nov 2026). `test/ui/scenarios/save-patch-survives-narrow.js`
+squeezes the pane **and** looks at the engine column's text side, which is the
+intersection nobody owned. It asserts at **both** widths deliberately: a
+520px-only test would pass if somebody "fixed" this by shrinking the default
+pane's picture, which is the one thing the fix was not allowed to do. It needs
+no instrument, so it is not one of the scenarios that only runs on a device
+pass.
+
+**MUTATION-PROVED, BOTH HALVES SEPARATELY**, because they are independent and
+only one of them is the fix:
+
+| mutation | result |
+| -------- | ------ |
+| the floor removed from track 1 (`minmax(0, 1fr)`) | **520px RED on all three** — slot 0 wide, label clipped, press landing on `button.car-step`; default green |
+| the picture's `max-width` removed (fixed 160 again) | **520px RED on one** — "the picture gave way rather than holding 160"; the button survives, default green |
+
+The first is the asked-for shape: the narrow assertion red while the
+default-width one stays green. The second is what proves the picture half
+independently — and the fact that **the button survives that mutation** is the
+evidence that the floor, not the yielding picture, is what fixes item 18.
 
 ---
 
