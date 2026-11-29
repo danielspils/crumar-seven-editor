@@ -337,6 +337,49 @@ patches"). Dev note: Electron must be ≥ a
 current major — macOS XProtect flags outdated Electron binaries as malware and
 trashes them (this bit us on v31; fixed on v43).
 
+**ON 43.8.13 SINCE 29 Nov 2026**, from 43.2.0 — six patch releases inside the
+same major, security and stability only, no API change. The 43 line reaches
+end of life on **5 Jan 2027**, so the Electron 45 migration is its own job
+after the release and is not this. `package.json` keeps the caret
+(`^43.8.13`); **the stale thing was the LOCKFILE**, which pinned 43.2.0 while
+the caret already permitted the newer patch — so Daniel's desk and a clean
+clone could build against different Electrons, which is how a bug nobody can
+reproduce is born. Those two files are the only Electron pins in the repo;
+nothing in CI or `electron-builder.yml` states a version.
+
+**THE NATIVE MODULE DID NOT NEED REBUILDING, AND THE REASON IS WORTH KNOWING
+BEFORE ANYONE PANICS ABOUT THE NEXT BUMP.** `@julusian/midi` is **N-API**
+(`napi_versions: [7]`, prebuild `node-napi-v7.node`), and N-API is ABI-stable
+across Node and Electron versions by construction. Proven rather than argued:
+the `midi.node` built on 17 Aug against 43.2.0 loaded, constructed and
+enumerated ports under 43.8.13 untouched. That matters because the failure
+mode if it were wrong is silent — the app launches fine and finds no MIDI
+ports, which looks exactly like an unplugged instrument.
+
+**`npm install` LEFT THE BINARY UNDOWNLOADED AND REPORTED SUCCESS.** After
+the bump, `node_modules/electron/` had no `dist/` and no `path.txt` — nothing
+could have launched — while npm exited 0. `node install.js` inside the
+package fetched it. Worth knowing because a clean clone would then fail at
+LAUNCH rather than at install, which sends you looking in the wrong place.
+
+**Verified on hardware the same day**, Seven attached, FW 1.37: the device's
+own ports enumerate (`in [0] Crumar Seven` / `out [0] Crumar Seven`), the
+full UI suite ran **86 passed, 5 failed, 9 skipped**, and `electron-builder`
+completed a universal unsigned build with the module rebuilt per architecture
+and lipo'd by `@electron/universal`. The reel rig — `capturePage`,
+`executeJavaScript`, the window lifecycle, the APIs nothing else uses — shot
+142 frames with 0 skipped.
+
+**NOT ONE OF THOSE 5 FAILURES WAS THE BUMP.** Four were the CoreMIDI `-304`
+client refusal documented below, and this run made roughly 100 app launches
+in half an hour — well past the ~44 that first produced it. Re-run
+individually, `header-baselines` and `transfer-slot-size` PASS, while
+`engine-art-slot` and `pedal-position-probe` SKIP on their own preconditions:
+`-304` had killed them before they could even evaluate those. The fifth is
+`slot-row-measure`, the known red left that way by Daniel's decision. **So
+`-304` is unchanged between 43.2.0 and 43.8.13 — the bump neither caused nor
+cured it.**
+
 Panel-strip artwork is drawn from hardware photos (2026-08-09): translucent
 fluted knobs lit from beneath, glowing with the instrument's **value-encoding**
 (green at low → red at high; DESIGN.md), buttons with raised bottom caps and
