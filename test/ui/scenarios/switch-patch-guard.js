@@ -108,16 +108,29 @@
     ui.check(!!holdRow, `the Seven is offered from ${bankName}`);
     ui.check(rows.length === 2, `both destinations are offered (${rows.length})`);
   }
-  // NO UPDATE ROW, FROM EITHER BRANCH — asserted outside the if, because it is
-  // true of every bank and is the regression most likely to be reintroduced by
-  // somebody restoring what looks like a missing option (Daniel deleted it on
-  // 28 Nov 2026: `Update “X”` and `Overwrite Bank N · Preset M` "read as the
-  // same thing"). This is the real dialog from a real door, which is the one
-  // place that claim can be checked end to end.
+  // NO PATCH-OVERWRITE ROW HERE, AND THE REASON CHANGED UNDER IT ON 29 Nov
+  // 2026 WITHOUT THE ASSERTION MOVING. That is worth stating, because a
+  // comment left alone would now be a wrong explanation of a passing check —
+  // the shape CLAUDE.md warns about under "a wrong conclusion recorded as
+  // settled stops the next person looking".
+  //
+  // IT USED TO BE because the row did not exist: Daniel deleted it on 28 Nov
+  // (`Update “X”` and `Overwrite Bank N · Preset M` "read as the same thing").
+  // IT IS NOW because of the DOOR and the ORIGIN. The row is back, but this
+  // edit was made on a BANK SLOT — `makeDrift` selects a bank preset — and
+  // there is no file behind a slot to write into, so `canUpdate()` is false
+  // here whichever door opened the dialog. A patch of your own reached through
+  // the leave guard gets that row and nothing else; that case needs no
+  // instrument and is asserted in save-flow.js.
+  //
+  // SO THIS IS STILL THE RIGHT ASSERTION and still the regression most likely
+  // to be reintroduced — by somebody making the guard show the button's full
+  // list again. It is the real dialog from a real door, which is the one place
+  // that claim can be checked end to end.
   ui.check(!dialog.querySelector('[data-sv="update"]'),
-    'nothing in the real dialog offers to update the open patch');
+    'nothing in the real dialog offers to overwrite a patch — the edit is on a slot');
   ui.check(!/\bUpdate\b/.test(dialog.textContent),
-    'and the word Update appears nowhere in it');
+    'and the word Update appears nowhere in it — every row says Overwrite or Save');
   // THE ROW IS FOUND BY ITS TITLE SINCE 28 NOV 2026, and the history of this
   // one line is the reason it is written this way.
   //

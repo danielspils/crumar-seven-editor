@@ -1098,25 +1098,38 @@
   async function openSaveFlow({ fromNav = false } = {}) {
     const changed = driftNow();
     const slot = holdSlot();
-    // `const target = openEntry();` stood here. It existed only to name the
-    // patch in the update row's title, and went with it.
+    // BACK, 29 Nov 2026, with the update row it names — see save-plan.js.
+    const target = openEntry();
     // WHICH ROWS, and why, is SevenSavePlan's — injected and unit-tested,
     // because none of it is reachable from a UI scenario without a connected
     // instrument. This half only draws what it is told.
-    // TWO ARGUMENTS WENT WITH THE UPDATE ROW on 28 Nov 2026 —
-    // `canUpdate: canUpdate()` and `targetName: (target && target.name) || ''`.
-    // The row was their only consumer, so `saveRows` no longer accepts them;
-    // passing arguments a function ignores is how a caller comes to look
-    // wired up to something that is not there.
+    // ~~TWO ARGUMENTS WENT WITH THE UPDATE ROW on 28 Nov 2026~~ — and came
+    // back with it on 29 Nov. The note left here that day said deleting
+    // `canUpdate()` would be "a decision about whether an update is ever
+    // offered again, not a loose end of this one", and that is exactly the
+    // decision Daniel then took the other way after testing the dialog on
+    // hardware. The function survived one day with no callers and has one
+    // again; LEAVING IT IN PLACE IS WHAT MADE THE REVERSAL A ONE-LINE CHANGE
+    // RATHER THAN A REBUILD, which is the record worth keeping here.
     //
-    // `canUpdate()` ITSELF IS LEFT IN PLACE, and this call was its only
-    // caller, so it now has none. That is deliberately NOT tidied up in the
-    // same commit: it is the one definition of the three library refusals —
-    // ON THE SEVEN, a backup record, a Bank 1 donor — and `saveLiveToLibrary`
-    // enforces the last two on its own line precisely because the protection
-    // used to live there. Deleting the function is a decision about whether an
-    // update is ever offered again, not a loose end of this one.
-    const rowsHtml = SevenSavePlan.rowsHtml(SevenSavePlan.saveRows({ changed, slot }));
+    // `fromDevice` IS THE THIRD INPUT AND IS NEW. The guard has to tell an
+    // edit made on a bank slot from one made on a backup record, and both are
+    // `canUpdate: false` with a live `slot` — see the composition note in
+    // save-plan.js for why `slot` cannot answer it.
+    //
+    // THIS IS THE ONE CORRECT USE OF `lastTouched`. CLAUDE.md's rule is that
+    // it must never decide who owns an INPUT EVENT, because nothing on screen
+    // updates it. "Which of the two things I have selected am I editing" is
+    // the question it is right for, and is the same question the detail panel
+    // asks it.
+    const rowsHtml = SevenSavePlan.rowsHtml(SevenSavePlan.saveRows({
+      changed,
+      slot,
+      canUpdate: canUpdate(),
+      targetName: (target && target.name) || '',
+      fromNav,
+      fromDevice: !!(deps.lastTouchedDevice && deps.lastTouchedDevice()),
+    }));
 
     // OFFLINE IS NOT A FAILURE, BUT IT IS A DIFFERENT SAVE, and it says so
     // BEFORE the choice rather than after the file exists. With the Seven

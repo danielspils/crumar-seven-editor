@@ -491,6 +491,35 @@ Four things it must keep doing:
   and the drawing's white legends then land on the dialog's own
   background, invisible on dark.
 
+**THE GRID LIGHTS BY SLOT, NOT BY COUNT (29 Nov 2026, `a53a162`) — AND IT HAS
+BEEN THROUGH A REAL 32-SLOT RUN SINCE.** `paintBackup` took `saved`, a count,
+and compared it against a slot index in the same expression:
+
+```js
+led.classList.toggle('on', i < saved || i === current)
+```
+
+The two agree only because the runner walks 0..31 in order and never skips, so
+the defect was invisible — and would have stayed invisible until something
+skipped, retried out of order or resumed, at which point it lights the wrong
+boxes **confidently**. Daniel found it on 16 Nov as the reason Bank 1 caching
+was dropped; it is wrong on its own merits either way. `done` is now the SET of
+slot indices the run has reached. **The runner did not change**: the progress
+event already carries `n`, so `app.js` accumulates the set from events it was
+already receiving.
+
+**VERIFIED ON HARDWARE: Daniel ran a full 32-slot backup after `a53a162`
+landed and reported it worked perfectly.** Recorded here because the
+alternative is this sitting on a "still unverified" list for weeks — it was
+listed as unexercised for exactly one report, for no reason other than that
+nobody had said.
+
+**Mutation-proved, and the result is the interesting part:** reading the set
+back as a count leaves all four pre-existing tests GREEN and turns only the
+three new ones red. Every test that existed described a contiguous run from
+slot 0 — the one shape where a count and a set agree — which is how this sat
+in a hardware-verified view for a fortnight.
+
 Each row carries its own id namespace (`bk1-`, `bk2-`, …). Four copies of
 the drawing is four copies of every id, and a duplicate does not fail
 loudly: `url(#cap-grad)` resolves DOCUMENT-WIDE to whichever came first,

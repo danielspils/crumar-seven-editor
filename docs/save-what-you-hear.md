@@ -43,11 +43,27 @@ so a volume change genuinely is part of the patch.
   slot to the library is a real thing to want and is possible today
   (`audition.js:98` — always available on purpose); do not remove it.
 
-### One modal
+### One modal, TWO QUESTIONS (29 Nov 2026)
 
-Opens from the button, and on navigating away from a changed patch.
+~~Opens from the button, and on navigating away from a changed patch~~ — it
+still does, but **the rows now depend on which door you came through.** Daniel
+decided this after testing the dialog on hardware.
+
+    SAVE PATCH             "where do you want this?"
+                           every applicable destination, and you choose
+
+    YOU HAVE UNSAVED       "don't lose this"
+    CHANGES                so it offers to put the edit back WHERE IT CAME
+                           FROM, plus Discard. The app already knows where
+                           that is and should not make you work it out while
+                           being interrupted.
+
+**SAVE PATCH, on a patch of your own:**
 
     SAVE PATCH?
+
+    Overwrite “Reed Piano”
+    replaces the patch in your Patches tab
 
     Overwrite Bank 3 · Preset 5
     overwrites the preset on the Seven
@@ -55,22 +71,60 @@ Opens from the button, and on navigating away from a changed patch.
     Save to Patches
     saves a copy to the Patches tab
 
+**THE LEAVE GUARD, by where the edit came from:**
+
+| the edit came from | the guard offers |
+| ------------------ | ---------------- |
+| a bank slot | `Overwrite Bank N · Preset M` · `Save to Patches` · Discard |
+| a patch in Patches | `Overwrite “<patch name>”` · Discard |
+| a backup record | `Save to Patches` · Discard |
+| a Bank 1 slot | the `BANK1_LOCKED` note · `Save to Patches` · Discard |
+
+**WHY THE BANK CASE KEEPS A SECOND ROW AND THE PATCHES CASE DOES NOT.** This
+is the part that looks inconsistent and is not: overwriting a SLOT needs a
+three-second hold on the instrument **that may never happen**, and the app
+cannot detect whether it did — there is no store opcode and no
+acknowledgement. So a computer fallback earns its place beside it. Overwriting
+a PATCH is a file write that either happens or errors. **One is a request, the
+other is an action.**
+
+**A BACKUP IS A RECORD OF A DAY** and is never rewritten (Daniel, 2026-08-13;
+the rule lives in `canUpdate()`), so Save to Patches is the only answer there.
+
     [ Discard changes ]   — navigate-away only; inverted, light fill on dark text
 
 With nothing changed there is no slot to overwrite, so **the first row is
 absent** and only `Save to Patches` is offered. The same is true unplugged and
 when the preset is not knowable. **That one-row dialog is expected and Daniel
 agreed to it explicitly — do not restore the "missing" row.** The Patches row
-is the one that never disappears, which is what lets the dialog still save in
-all three of those states.
+is the one that never disappears *from Save patch*, which is what lets it
+still save in all three of those states.
 
-**THERE IS NO THIRD ROW, as of 28 Nov 2026.** The mock above never drew one,
-but the built dialog grew an `Update “X”` row on 14 Nov to fold a second dialog
-in (§ below). It is deleted: `Update “X”` and `Overwrite Bank N · Preset M`
-read as the same thing, and Daniel asked twice whether they were the same
-action. **The consequence, recorded rather than smoothed over: there is no
+**THERE ARE NOW TWO WAYS TO GET A ONE-ROW DIALOG and they are different
+shapes.** The other is the guard on a patch of your own, where the single row
+is the patch overwrite and there is deliberately no Patches copy — saving a
+copy is a different request, not "don't lose this". A test asserts the row SET
+per door rather than counting rows, because a count cannot tell these apart.
+
+~~**THERE IS NO THIRD ROW, as of 28 Nov 2026.**~~ — **REVERSED 29 Nov 2026.**
+The mock above never drew one, but the built dialog grew an `Update “X”` row on
+14 Nov to fold a second dialog in (§ below). It was deleted because `Update
+“X”` and `Overwrite Bank N · Preset M` read as the same thing, and Daniel
+asked twice whether they were the same action. ~~**The consequence: there is no
 longer any way to overwrite an existing library patch. Every save makes a
-copy.** Folding the second dialog in was still right — it has not come back.
+copy.**~~ **That consequence is what reversed it** — it was recorded as an
+accepted loss, and a day of using the dialog settled that it was not
+acceptable.
+
+**IT IS A CORRECTION BUILT ON THAT COMMIT, NOT AN UNDO OF IT.** The reason the
+row went was that the two could not be told apart, and the destination
+sub-heads added in **the same commit** are what made them legible. The verb is
+the same in all three rows now — `Update` was the odd one out, the only one
+whose verb did not say that something already there is replaced. Folding the
+second dialog in was still right, and it has not come back.
+
+**NO CONFIRMATION ON THE PATCH OVERWRITE** (Daniel): "Discard is the way out,
+and a confirmation on top of a confirmation is how people stop reading."
 
 **THE SECOND LINES HAVE SAID THREE DIFFERENT THINGS, and the current ones name
 the DESTINATION.** As drawn here previously:

@@ -182,40 +182,96 @@
   // states, so the row that is always available is the one that does not
   // depend on the instrument.
   //
-  // ---- THE ROWS ARE THE SAME FROM BOTH DOORS -------------------------------
+  // ---- ~~THE ROWS ARE THE SAME FROM BOTH DOORS~~ ---------------------------
   //
-  // `openSaveFlow` serves the Save button and the navigate-away guard. Only
-  // `denyLabel` and `cancelLabel` differ on `fromNav`. There is no `fromNav`
-  // branch in here and there must not be one: the question "where does this
-  // sound go" has the same answer whichever click asked it, and two row sets
-  // is two things to keep in step for no gain.
+  // **NO LONGER TRUE as of 29 Nov 2026.** Kept rather than deleted, because
+  // the argument it makes is a good one and the next person to meet a
+  // `fromNav` branch in here deserves to know it was considered:
+  //
+  //   ~~`openSaveFlow` serves the Save button and the navigate-away guard.
+  //   Only `denyLabel` and `cancelLabel` differ on `fromNav`. There is no
+  //   `fromNav` branch in here and there must not be one: the question "where
+  //   does this sound go" has the same answer whichever click asked it, and
+  //   two row sets is two things to keep in step for no gain.~~
+  //
+  // WHAT IT GOT WRONG was the premise, not the reasoning: the two doors are
+  // not asking the same question. Save patch asks "where do you want this?".
+  // The guard asks "don't lose this", and the answer to that is where the edit
+  // CAME FROM — which the app already knows and should not make the player
+  // work out while being interrupted. Two row sets is two things to keep in
+  // step, and that cost is now paid on purpose. The composition at the bottom
+  // of `saveRows` is in one place for exactly that reason.
   //
   // THE BANK 1 NOTE IS NOT A SUB-HEAD. `BANK1_LOCKED` is a `kind: 'note'` —
   // the only thing explaining why the Seven is missing from the list, added
   // deliberately on 15 Nov after docs/COPY.md flagged that gap. It stays, and
   // it survived both of today's commits.
-  function saveRows({ changed, slot = null }) {
-    const rows = [];
-    // ~~THE UPDATE ROW STOOD HERE~~ — deleted 28 Nov 2026, with the whole
-    // `if (changed && canUpdate)` block. Why, and what it cost, is in the
-    // block above the function. Two things it carried are worth keeping where
-    // anyone rebuilding it would look:
+  function saveRows({
+    changed,
+    slot = null,
+    canUpdate = false,
+    targetName = '',
+    fromNav = false,
+    fromDevice = false,
+  }) {
+    // EACH ROW IS DEFINED ONCE AND THE TWO DOORS COMPOSE THEM (29 Nov 2026).
+    // The alternative was one sequence of pushes with door clauses added to
+    // each condition, and this file has already watched that go wrong
+    // elsewhere in the app — "each fix added a clause" is how the arrow-key
+    // ownership bug survived two releases. Two copies of a row's copy is the
+    // other way to get it wrong, so neither: one definition per row, and the
+    // composition at the bottom reads like the table in the brief.
+    const slotIsWritable = !slot || slot.bank !== 1;
+
+    // ~~THE UPDATE ROW WAS DELETED 28 Nov 2026~~ — **AND IS BACK, 29 Nov
+    // 2026, AFTER DANIEL TESTED THE DIALOG ON HARDWARE.** This is a REVERSAL
+    // of part of `37a707a`, and it is a correction built on that commit
+    // rather than an undo of it.
     //
-    //   `title: targetName ? 'Update “${targetName}”' : 'Update this patch'`
+    // WHY IT WENT: "Update 'X'" and "Overwrite Bank N · Preset M" read as the
+    // same action, and no wording tried made the difference legible at a
+    // glance — one writes a file in Patches, the other writes the
+    // instrument's memory.
     //
-    //   IT WAS NAMED, because this dialog is reached from several views and
-    //   Daniel met the version of this question it replaced while standing in
-    //   Backups and could not tell which patch was the target (2026-08-22).
-    //   The unnamed fallback was for a patch with no name, not a choice.
+    // WHY THAT REASON NO LONGER HOLDS: the destination sub-heads added in the
+    // SAME commit are what makes them legible. The rows now say where the
+    // sound goes — "replaces the patch in your Patches tab" against
+    // "overwrites the preset on the Seven" — which is the distinction the
+    // titles alone could not carry. So the fix for the confusion arrived
+    // beside the deletion, and only the deletion turned out to be the part
+    // that was not needed.
     //
-    //   AND NOTHING CHANGED MEANT NOTHING TO WRITE BACK — it was gated on
-    //   `changed` for the same reason the overwrite row below still is: a row
-    //   offering to update a patch with its own contents is an instruction to
-    //   do nothing.
+    // AND THE COST OF LEAVING IT OUT WAS REAL: there was NO WAY TO REPLACE A
+    // PATCH. Every save made a copy. That was recorded as an accepted loss
+    // rather than an oversight, and a day of using it settled that it was not
+    // acceptable.
     //
-    // THE NAMING WAS NOT THE PROBLEM AND DID NOT FIX IT EITHER. The name told
-    // the player which FILE; what he could not tell was that a file was
-    // involved at all, rather than the preset the row below it names.
+    // ~~`title: targetName ? 'Update “${targetName}”' : 'Update this patch'`~~
+    // IT IS "OVERWRITE" NOW, not "Update", so all three rows name the same
+    // act in the same word and differ only in the destination — which is the
+    // whole lesson of the deletion. "Update" was the odd one out: it was the
+    // only row whose verb did not say that something already there is being
+    // replaced.
+    //
+    // IT IS STILL NAMED, because this dialog is reached from several views and
+    // Daniel met the version of this question it replaced while standing in
+    // Backups and could not tell which patch was the target (2026-08-22). The
+    // unnamed fallback is for a patch with no name, not a choice.
+    //
+    // AND NOTHING CHANGED STILL MEANS NOTHING TO WRITE BACK — gated on
+    // `changed` for the same reason the overwrite row below is: a row
+    // offering to update a patch with its own contents is an instruction to
+    // do nothing.
+    const updateRow = () => ({
+      value: 'update',
+      title: targetName ? `Overwrite “${targetName}”` : 'Overwrite this patch',
+      // NO CONFIRMATION ON THIS ONE (Daniel, 29 Nov 2026): "Discard is the way
+      // out, and a confirmation on top of a confirmation is how people stop
+      // reading." So this row writes the file when it is pressed. That is
+      // safe in a way the row below is not, and the asymmetry is explained
+      // where the two doors are composed.
+      sub: 'replaces the patch in your Patches tab',
+    });
     //
     // BANK 1 CANNOT BE STORED TO, so it is never offered as a destination.
     //
@@ -245,12 +301,9 @@
     // times; a fourth phrasing would have been a fourth thing to keep in step.
     // BANK1_LOCKED is that one string, and transfer-runner.js now takes its
     // three copies from here rather than holding its own.
-    const slotIsWritable = !slot || slot.bank !== 1;
-    if (changed && !slotIsWritable) {
-      rows.push({ kind: 'note', text: BANK1_LOCKED });
-    }
-    if (changed && slotIsWritable) {
-      rows.push({
+    const bank1Note = () => ({ kind: 'note', text: BANK1_LOCKED });
+    const holdRow = () => (
+      {
         value: 'hold',
         // PRESET, with a ·, because that is what the instrument prints on its
         // own panel and what the other nine places in this app say. "Slot" was
@@ -289,9 +342,9 @@
         // knew he had to hold something, and did not know that holding it
         // replaced a preset rather than filing a copy.
         sub: 'overwrites the preset on the Seven',
-      });
-    }
-    rows.push({
+      }
+    );
+    const computerRow = () => ({
       value: 'computer',
       // ~~'Save to computer'~~ — until 28 Nov 2026. It named the DEVICE the
       // file lands on; this names the PLACE IN THIS APP it will appear, which
@@ -318,6 +371,66 @@
       // this says it by saying what the save makes instead.
       sub: 'saves a copy to the Patches tab',
     });
+
+    // ---- THE TWO DOORS ASK DIFFERENT QUESTIONS (29 Nov 2026) -------------
+    //
+    // ~~"THE ROWS ARE THE SAME FROM BOTH DOORS"~~ was true until today and is
+    // the other half of this reversal. `openSaveFlow` serves Save patch and
+    // the navigate-away guard, and the instruction was that only `denyLabel`
+    // and `cancelLabel` differ. It now differs by door, deliberately, because
+    // the doors are not asking the same thing:
+    //
+    //   SAVE PATCH          "where do you want this?" — every applicable
+    //                       destination, and the player chooses.
+    //   THE LEAVE GUARD     "don't lose this" — so it offers to put the edit
+    //                       back WHERE IT CAME FROM, plus Discard. The app
+    //                       already knows where that is and should not make
+    //                       the player work it out while being interrupted.
+    //
+    // WHY THE BANK CASE KEEPS A SECOND ROW AND THE PATCHES CASE DOES NOT.
+    // This is the part that looks inconsistent and is not: overwriting a SLOT
+    // needs a three-second hold on the instrument THAT MAY NEVER HAPPEN — the
+    // app cannot know whether it did, there is no store opcode and no
+    // acknowledgement — so a computer fallback earns its place beside it.
+    // Overwriting a PATCH is a file write that either happens or errors. One
+    // is a request, the other is an action.
+    //
+    // A BACKUP IS A RECORD OF A DAY and is never rewritten (Daniel,
+    // 2026-08-13; the rule is in `canUpdate()`), so Save to Patches is the
+    // only answer there.
+    //
+    // WHY `fromDevice` EXISTS AND `canUpdate` COULD NOT COVER IT. The guard
+    // has to tell "the edit came from a bank slot" from "the edit came from a
+    // backup record", and both are `canUpdate: false`. `slot` cannot separate
+    // them either: it comes from `holdSlot()`, which is gated on the Send PC
+    // global alone (`slotIsKnown: () => lastStatus.sendPc === 1`), so it is
+    // non-null whenever the instrument is following — whatever the edit was
+    // made from. MEASURED IN THE SOURCE, not assumed. So the door needs the
+    // app's own answer to "where was I working", which is `lastTouchedDevice`.
+    const rows = [];
+    if (fromNav && changed) {
+      // PUT IT BACK WHERE IT CAME FROM.
+      if (canUpdate) {
+        // A patch of your own: one row, and no Patches copy. Saving a copy is
+        // not "don't lose this", it is a different request, and the player can
+        // make it from Save patch once they have stayed.
+        rows.push(updateRow());
+        return rows;
+      }
+      if (fromDevice && slot) {
+        rows.push(slotIsWritable ? holdRow() : bank1Note());
+      }
+      // BANK 1, A BACKUP, OR A SLOT THE APP CANNOT NAME all land here with
+      // Patches as the only destination — which is why this row is the one
+      // that never disappears.
+      rows.push(computerRow());
+      return rows;
+    }
+
+    // SAVE PATCH: every applicable destination.
+    if (changed && canUpdate) rows.push(updateRow());
+    if (changed) rows.push(slotIsWritable ? holdRow() : bank1Note());
+    rows.push(computerRow());
     return rows;
   }
 

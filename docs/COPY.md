@@ -452,13 +452,37 @@ the titles alone never said WHERE each row put the sound, which is the one
 thing Daniel needed. **The update row went in the same commit** — see below —
 so the pair he could not tell apart no longer exists.
 
-**AND A ROW WENT WITH THEM. `Update “X”` IS DELETED.** It and
+~~**AND A ROW WENT WITH THEM. `Update “X”` IS DELETED.**~~ — **REVERSED
+29 Nov 2026, after Daniel tested the dialog on hardware.** It and
 `Overwrite Bank N · Preset M` read as the same thing; one writes a file in
 Patches, the other writes the instrument's memory, and no wording tried made
 that legible. Daniel asked twice, of the built dialog, whether they were the
-same action. **The consequence, recorded because it is a real loss and not an
+same action. ~~**The consequence, recorded because it is a real loss and not an
 oversight: there is no longer any way to overwrite an existing library patch.
-Every save makes a copy.**
+Every save makes a copy.**~~ **That loss is what reversed it** — recorded as
+accepted, and a day of using the dialog settled that it was not.
+
+**THE ROW IS BACK, AND IT IS A CORRECTION BUILT ON `37a707a` RATHER THAN AN
+UNDO OF IT.** The reason it went was that the two rows could not be told
+apart; the destination sub-heads added in **the same commit** are what made
+them legible:
+
+```
+Overwrite “Reed Piano”        replaces the patch in your Patches tab
+Overwrite Bank 3 · Preset 5   overwrites the preset on the Seven
+```
+
+So the fix for the confusion arrived beside the deletion, and only the
+deletion turned out not to be needed. **The verb is now the same in all three
+rows** — `Update` was the odd one out, the only row whose verb did not say
+that something already there is replaced, and that was the half the titles
+could not carry.
+
+**AND THE ROWS NOW DIFFER BY DOOR.** ~~`openSaveFlow` serves both and only
+`denyLabel`/`cancelLabel` differ.~~ Save patch asks *"where do you want
+this?"*; the leave guard asks *"don't lose this"* and offers to put the edit
+back where it came from, plus Discard. Full table in
+docs/save-what-you-hear.md §3.
 
 **Three strings changed in that read, and all three were caught by laying the
 set out together rather than by reading any one of them:**
@@ -486,15 +510,30 @@ that used to be a second dialog behind "save to computer" (folded in by Daniel,
 14 Nov 2026).~~ Folding the second dialog in was right and it has not come
 back; the row was wrong. The rows are in this order on screen.
 
-**THE ONE-ROW DIALOG IS EXPECTED, NOT A BUG.** On Bank 1, unplugged, or with
-the slot unknown, the Overwrite row is absent and the dialog is Save to Patches
-plus Discard. Daniel agreed to this explicitly — **nobody should restore the
-"missing" row.** The Patches row is the one that never disappears, which is
-what lets the dialog still save in all three of those states.
+**THE ONE-ROW DIALOG IS EXPECTED, NOT A BUG, AND THERE ARE NOW TWO WAYS TO
+GET ONE.** On Bank 1, unplugged, or with the slot unknown, the Overwrite row
+is absent from **Save patch** and the dialog is Save to Patches plus Discard.
+Daniel agreed to this explicitly — **nobody should restore the "missing"
+row.** The Patches row is the one that never disappears *from that door*,
+which is what lets it still save in all three of those states.
+
+**The second way is the leave guard on a patch of your own**, where the single
+row is the patch overwrite and there is deliberately **no** Patches copy. Both
+one-row shapes are correct and they are not the same shape; a test asserts the
+row SET per door rather than counting rows, because "one row" is not enough to
+tell them apart.
 
 - Dialog title: `Save patch` · from navigating away: `You have unsaved changes` — audition.js
-- ~~Row — update, **Patches only**: `Update “Reed Piano”` + `Writes these values into the patch you have open`~~ — **DELETED 28 Nov 2026**
-  - ~~an unnamed patch: `Update this patch`~~ — the ⚑ against it is withdrawn with the row
+- Row — update, **Patches only**: `Overwrite “Reed Piano”` + `replaces the patch in your Patches tab` — save-plan.js
+  - ~~`Update “Reed Piano”` + `Writes these values into the patch you have open`~~ — deleted 28 Nov 2026, **restored 29 Nov with a new title and sub**
+  - an unnamed patch: `Overwrite this patch` (~~`Update this patch`~~) — never a blank pair of quotes
+  - **NO CONFIRMATION ON THIS ROW** (Daniel, 29 Nov 2026): "Discard is the way
+    out, and a confirmation on top of a confirmation is how people stop
+    reading." Pressing it writes the file. That is safe in a way the Seven row
+    is not — a file write either happens or errors, where a three-second hold
+    may never happen at all.
+  - **FROM THE LEAVE GUARD IT IS THE ONLY ROW**, with no Patches copy beside
+    it: saving a copy is a different request, not "don't lose this"
   - it was absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
   - the naming was not the problem and did not fix it either: the name told the
     player which FILE, and what he could not tell was that a file was involved
@@ -643,7 +682,7 @@ which is the guard that stops it going back to being declared and unused.
 - Hold screen: `Hold it on the Seven` + `Bank 3 · Preset 5` + `Also save a copy to Patches` + `If you walk away without holding the button, the sound is still on your computer.` — audition.js
 - Failed read: `Nothing was saved — <reason>` / `Nothing was saved — the Seven could not be read.` — audition.js
 - Failed Send CC borrow, **in the save dialog** now rather than as a toast on entering the view (§5b): `Knob moves on the Seven may not have shown on screen. Saving reads the instrument either way.` — audition.js ⚑ needs a refused glb[2] write; REPLACES the toast. It does not name Send CC: see the note at the top of this section
-- A refused update: `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ **now unreachable from this dialog at all**, the update row having been deleted 28 Nov 2026. `saveLiveToLibrary` still carries the refusal, and is still reached from elsewhere, so the string is live rather than dead.
+- A refused update: `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ ~~**now unreachable from this dialog at all**, the update row having been deleted 28 Nov 2026.~~ **REACHABLE AGAIN from 29 Nov 2026** with the row's return — though only as a belt-and-braces refusal, since the row is gated on `canUpdate()`, which already excludes a backup record. `saveLiveToLibrary` carries it on its own line precisely because the protection used to live there, and that is why it survived the row being gone.
 - Library row, under a patch saved off a preset: `from Bank 3 · Preset 5` — library-view.js
   - in a setlist slot row it follows the age: `Created 2 hours ago · from Bank 3 · Preset 5`
   - the flat Patches row shows the slot ALONE, since that row carries no date

@@ -535,6 +535,72 @@ is Daniel's call, not a fix.
 
 ---
 
+### 20. THE SAVE CHOOSER'S ROWS DEPEND ON THE DOOR — **DONE 29 Nov 2026. A REVERSAL, RECORDED AS ONE.**
+
+**This reverses two things from `37a707a`, both deliberately, after Daniel
+tested the dialog on hardware.**
+
+**1. THE `update` ROW IS BACK.** It was deleted because `Update “X”` and
+`Overwrite Bank N · Preset M` read as the same action. **That reason is gone,
+and the thing that removed it shipped in the same commit:** the destination
+sub-heads. The rows now say where the sound goes — "replaces the patch in your
+Patches tab" against "overwrites the preset on the Seven" — which is the
+distinction the titles alone could never carry.
+
+**So this is a correction built on `37a707a`, not an undo of it.** The fix for
+the confusion arrived beside the deletion, and only the deletion turned out
+not to be needed. The title is `Overwrite “<name>”` now, not `Update “X”`:
+every row names the same act in the same word and differs only in the
+destination, which is the whole lesson of the deletion. `Update` was the odd
+one out — the only row whose verb did not say that something already there is
+being replaced.
+
+**AND THE LOSS IS WHAT REVERSED IT.** `37a707a` recorded, as an accepted cost
+rather than an oversight, that there was **no way to overwrite an existing
+library patch — every save made a copy.** One day of using it settled that
+this was not acceptable. The entry recording it as accepted is struck in
+docs/COPY.md and docs/save-what-you-hear.md §3 rather than deleted, because
+the acceptance is part of the record.
+
+**2. "THE ROWS ARE THE SAME FROM BOTH DOORS" IS NO LONGER TRUE.** The doors
+ask different questions: Save patch asks *"where do you want this?"*, the
+guard asks *"don't lose this"* and offers to put the edit back where it came
+from. The old comment arguing against a `fromNav` branch is kept, struck, in
+`save-plan.js` — its reasoning was sound and its premise was wrong, and the
+next person to meet that branch deserves to see it was considered.
+
+**A THIRD INPUT WAS NEEDED AND THE BRIEF DID NOT NAME IT.** `canUpdate` and
+`targetName` came back as expected, but the guard also has to tell an edit
+made on a **bank slot** from one made on a **backup record** — and both are
+`canUpdate: false`. `slot` cannot separate them either: it comes from
+`holdSlot()`, gated on the Send PC global alone
+(`slotIsKnown: () => lastStatus.sendPc === 1`), so it is non-null whenever the
+instrument is following, whatever the edit was made from. **Read out of the
+source rather than assumed.** So `fromDevice` is passed too, from
+`lastTouchedDevice` — which is the one question that flag is right for, and
+the same one the detail panel asks it. Mutation-proved: ignoring it makes the
+guard offer a preset overwrite to somebody editing a dated record of a day.
+
+**MUTATION-PROVED, and the result is worth more than the pass.** Making the
+guard show the button's rows turns **two** of the six door cases red —
+`guard + a patch of your own` and `guard + a backup record` — while
+`guard + bank slot` and `guard + Bank 1 slot` stay **green**, because for
+those origins both doors genuinely agree. So the door only changes the answer
+when the edit came from a library file, which is exactly why a test checking
+the rows PRESENT would have missed this: the row sets are asserted with
+`deepStrictEqual` on the whole set, so an extra row has nowhere to hide.
+
+**Measured in a rendered window:** Save patch on a patch of your own draws
+three rows at **289px**, the one-row dialog **139px**, with the titles reading
+`Overwrite “Reed Piano”` · `Overwrite Bank 3 · Preset 5` · `Save to Patches`.
+
+**UNVERIFIED ON HARDWARE:** `switch-patch-guard` and `leave-guard-resolves`
+both skip without an instrument. Neither needed changing — both make their
+edit on a BANK SLOT (`makeDrift` calls `selectBankPreset`), and
+`guard + bank slot` is the one guard case whose rows did not move. The comment
+in `switch-patch-guard` explaining *why* no patch-overwrite row appears there
+was corrected, since the reason changed under a passing assertion.
+
 ### 9a. ~~THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE~~ — **CLOSED 28 Nov 2026. THERE IS NO COUNT ON THIS BRANCH TO REFRESH.**
 
 **Closed by DELETION, not by a fix** — `974d949` ("The shell: four tabs, one

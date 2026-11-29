@@ -118,8 +118,17 @@ test('the surfaces that state it all read the shared constant', () => {
   assert.ok(uses >= 4, `and uses it for each refusal (${uses} references incl. the import)`);
 
   const plan = read('save-plan.js').replace(/^\s*\/\/.*$/gm, '');
-  assert.match(plan, /rows\.push\(\{ kind: 'note', text: BANK1_LOCKED \}\)/,
-    'the save dialog renders it as the note in the Seven row\'s place');
+  // THE PROPERTY, NOT THE LINE. This read
+  // `rows.push({ kind: 'note', text: BANK1_LOCKED })` until 29 Nov 2026, when
+  // the rows became builders composed per door — so a correct refactor turned
+  // it red while nothing it cares about had changed. What it is for is that
+  // the save dialog's note carries the SHARED sentence rather than a private
+  // copy, and that is what it asks now: the note is built from the constant,
+  // and the composition actually uses it.
+  assert.match(plan, /kind: 'note', text: BANK1_LOCKED/,
+    'the save dialog builds its note from the shared constant');
+  assert.match(plan, /bank1Note\(\)/,
+    'and composes it into the rows, rather than defining a note nobody shows');
 
   // THE DESCRIPTION'S SURFACE. It lived in #foot-seven for one day — at the
   // bottom of the pane in 12px green sentence case — and moved to #fresh-line

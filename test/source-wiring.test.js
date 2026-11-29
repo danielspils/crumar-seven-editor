@@ -278,30 +278,52 @@ test('the writer still refuses a record and a donor on its own', () => {
 // dated account that must not change; a donor seeds every generated patch of
 // its model — and that the dialog ASKED rather than deciding for itself
 // (`canUpdate: canUpdate()` in openSaveFlow).
-test('the save dialog no longer asks whether an update is allowed', () => {
+// INVERTED 29 Nov 2026, with the code, which is the only way a test of this
+// shape may change. It read "the save dialog no longer asks whether an update
+// is allowed" and pinned that `openSaveFlow` passed neither `canUpdate:` nor
+// `targetName:`, and that `canUpdate()` was defined once and called nowhere.
+//
+// ALL THREE WERE TRUE FOR ONE DAY. Daniel tested the dialog on hardware and
+// reversed the deletion, so the assertions are flipped rather than removed —
+// a surviving green test of the old behaviour is proof the change did not
+// land, and this one would have gone green while the row was back.
+//
+// THE OLD TEST'S OWN WORDS ARE WHY THIS WAS CHEAP. It said deleting
+// `canUpdate()` would be "a decision about whether an update is ever offered
+// again, and belongs in a commit that says so" — and refusing to tidy it up
+// is what made the reversal a one-line change instead of a rebuild. That is
+// the record worth keeping, so it is kept.
+test('the save dialog asks whether an update is allowed, and names the patch', () => {
   const src = code(read('audition.js'));
   const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
   assert.ok(flow, 'openSaveFlow is still recognisable');
-  // THE ARGUMENTS WENT WITH THE ROW. Passing arguments `saveRows` ignores is
-  // what a half-restored row looks like, and it would read as wired up.
-  assert.doesNotMatch(flow[0], /canUpdate:/,
-    'it does not pass a precondition for a row that no longer exists');
-  assert.doesNotMatch(flow[0], /targetName:/,
-    'and it does not name the open patch');
+  // THE ARGUMENTS CAME BACK WITH THE ROW. A row restored without its
+  // precondition would offer to overwrite a backup record.
+  assert.match(flow[0], /canUpdate:\s*canUpdate\(\)/,
+    'the dialog asks rather than deciding for itself');
+  assert.match(flow[0], /targetName:/,
+    'and it names the open patch, because the row says which file it replaces');
+  // THE DOOR IS PASSED TOO, which is the other half of the reversal: the rows
+  // now differ between Save patch and the leave guard.
+  assert.match(flow[0], /fromNav,?/,
+    'and which door it came through, since the two ask different questions');
+  // AND WHERE THE EDIT CAME FROM. `canUpdate` cannot answer this: a bank slot
+  // and a backup record are both false, and `slot` is non-null for either
+  // whenever Send PC is on. Without it the guard would offer to overwrite a
+  // preset to someone who had been editing a backup.
+  assert.match(flow[0], /fromDevice:\s*!!\(deps\.lastTouchedDevice/,
+    'and whether the edit was made on the instrument');
 
-  // `canUpdate()` IS STILL DEFINED AND NOW HAS NO CALLER. Asserted rather than
-  // left as a comment, so this test fails the day somebody deletes it — which
-  // is a decision about whether an update is ever offered again, and belongs
-  // in a commit that says so. It is the one definition of the three library
-  // refusals, and `saveLiveToLibrary` enforces two of them on its own line
-  // because the protection used to live there.
   const fn = /function canUpdate\(\) \{([\s\S]*?)\n  \}/.exec(src);
   assert.ok(fn, 'canUpdate still holds the three refusals in one place');
   assert.match(fn[1], /lastTouchedDevice/, 'ON THE SEVEN cannot update');
   assert.match(fn[1], /origin\.kind === 'backup'/, 'a record cannot');
   assert.match(fn[1], /origin\.bank === 1/, 'a donor cannot');
-  assert.strictEqual((src.match(/canUpdate\(\)/g) || []).length, 1,
-    'and it is defined once, called nowhere — see the comment at its only former call site');
+  // DEFINED ONCE AND CALLED ONCE. The count is still pinned, for the opposite
+  // reason: a second call site would be a second place deciding whether an
+  // update is allowed.
+  assert.strictEqual((src.match(/canUpdate\(\)/g) || []).length, 2,
+    'defined once and called once — the definition plus its one call site');
 });
 
 // ---- A saved copy says where it came from (§3) -----------------------------

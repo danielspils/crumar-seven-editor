@@ -110,20 +110,20 @@ const SHAPES = [
 ];
 
 for (const [name, args] of SHAPES) {
-  test(`no row offers to update, whatever it is told: ${name}`, () => {
+  // ~~`no row offers to update, whatever it is told`~~ STOOD HERE for one day
+  // and is replaced by the door table below (29 Nov 2026). It pinned the
+  // deletion of the update row; Daniel reversed that after testing on
+  // hardware, so it would have been a green test of behaviour that had gone.
+  //
+  // WHAT IT PINNED THAT IS STILL TRUE is kept, because it is the reason the
+  // dialog can save at all in three states where the Overwrite row is absent.
+  // These SHAPES are all the Save patch door, which is the door that always
+  // offers Patches.
+  test(`the Patches row never disappears from Save patch: ${name}`, () => {
     const rows = saveRows(args);
     assert.ok(rows.length > 0, 'the shape offers something, or it proves nothing');
-    assert.ok(!rows.some((r) => r.value === 'update'),
-      'no row carries the update destination');
-    assert.ok(!rows.some((r) => /^Update /.test(r.title || '')),
-      'and none is titled Update, whatever value it carries');
-    assert.doesNotMatch(rowsHtml(rows), /data-sv="update"/,
-      'and the markup offers nowhere to answer it');
-    // THE PATCHES ROW NEVER DISAPPEARS. It is why the dialog can still save on
-    // Bank 1, unplugged, and with the slot unknown — the three states where
-    // the Overwrite row is absent and Daniel agreed it should be.
     assert.ok(rows.some((r) => r.value === 'computer'),
-      'and there is always somewhere to save');
+      'there is always somewhere to save — Bank 1, unplugged and slot-unknown included');
   });
 
   test(`every button row says where it goes: ${name}`, () => {
@@ -147,6 +147,115 @@ for (const [name, args] of SHAPES) {
     }
   });
 }
+
+// ---- WHICH ROWS, BY DOOR AND BY ORIGIN (29 Nov 2026) -----------------------
+//
+// THE TWO DOORS ASK DIFFERENT QUESTIONS. Save patch asks "where do you want
+// this?" and offers every applicable destination; the leave guard asks "don't
+// lose this" and offers to put the edit back where it came from, plus Discard.
+//
+// ASSERTED AS A SET, NOT ROW BY ROW, AND THAT IS THE WHOLE POINT. A test that
+// checks the rows PRESENT passes when an extra one appears — and an extra row
+// is the entire bug this reversal is fixing, since the guard used to show the
+// button's full list. `deepStrictEqual` on the token array pins the absences
+// and the order together, so there is nowhere for a spare row to hide.
+//
+// THE GUARD + BACKUP CASE CARRIES A LIVE `slot` DELIBERATELY. It is the case
+// that proves `slot` cannot decide this: it is non-null whenever Send PC is
+// on, whatever the edit was made from, so without `fromDevice` this case
+// would offer to overwrite a preset to somebody who had been editing a dated
+// record of a day.
+const DOORS = [
+  ['guard + bank slot', {
+    changed: true, fromNav: true, fromDevice: true, slot: { bank: 3, preset: 5 },
+  }, ['hold', 'computer']],
+
+  ['guard + a patch of your own', {
+    changed: true, fromNav: true, fromDevice: false, slot: { bank: 3, preset: 5 },
+    canUpdate: true, targetName: 'Reed Piano',
+  }, ['update']],
+
+  ['guard + a backup record', {
+    changed: true, fromNav: true, fromDevice: false, slot: { bank: 3, preset: 5 },
+    canUpdate: false,
+  }, ['computer']],
+
+  ['guard + Bank 1 slot', {
+    changed: true, fromNav: true, fromDevice: true, slot: { bank: 1, preset: 1 },
+  }, ['note', 'computer']],
+
+  ['button + a patch of your own', {
+    changed: true, fromNav: false, fromDevice: false, slot: { bank: 3, preset: 5 },
+    canUpdate: true, targetName: 'Reed Piano',
+  }, ['update', 'hold', 'computer']],
+
+  ['button + bank slot', {
+    changed: true, fromNav: false, fromDevice: true, slot: { bank: 3, preset: 5 },
+  }, ['hold', 'computer']],
+];
+
+const tokens = (rows) => rows.map((r) => (r.kind === 'note' ? 'note' : r.value));
+
+for (const [name, args, expected] of DOORS) {
+  test(`the row set is exactly what the door asks for: ${name}`, () => {
+    const rows = saveRows(args);
+    assert.deepStrictEqual(tokens(rows), expected);
+    // AND THE MARKUP OFFERS NOTHING MORE. A row the decision layer withheld
+    // but the markup emits is answerable on screen, which is the same defect
+    // one layer down.
+    const html = rowsHtml(rows);
+    for (const dest of ['update', 'hold', 'computer']) {
+      const offered = expected.includes(dest);
+      assert.strictEqual(html.includes(`data-sv="${dest}"`), offered,
+        `the markup ${offered ? 'offers' : 'does NOT offer'} ${dest}`);
+    }
+  });
+}
+
+// THE GUARD'S PATCHES CASE IS THE ONE MOST LIKELY TO BE "FIXED" BACK, because
+// one row looks like a mistake beside the button's three. Stated on its own so
+// the reason is next to the assertion.
+//
+// WHY IT KEEPS NO COPY ROW while the bank case does: overwriting a SLOT needs
+// a three-second hold that may never happen and that the app cannot detect, so
+// a computer fallback earns its place beside it. Overwriting a PATCH is a file
+// write that either happens or errors. One is a request, the other is an
+// action.
+test('the guard offers a patch of your own one row, and no copy', () => {
+  const rows = saveRows({
+    changed: true, fromNav: true, fromDevice: false, slot: { bank: 3, preset: 5 },
+    canUpdate: true, targetName: 'Reed Piano',
+  });
+  assert.strictEqual(rows.length, 1, 'exactly one row');
+  assert.strictEqual(rows[0].value, 'update');
+  assert.strictEqual(rows[0].title, 'Overwrite “Reed Piano”');
+  assert.ok(!rows.some((r) => r.value === 'computer'),
+    'and no Save to Patches — a copy is a different request, not "don\'t lose this"');
+});
+
+// THE VERB IS THE SAME IN ALL THREE ROWS NOW. "Update" was the odd one out —
+// the only row whose verb did not say something already there is replaced —
+// and that is what the titles could not carry on their own.
+test('every overwrite row says overwrite, and the destination is what differs', () => {
+  const [update, hold] = saveRows({
+    changed: true, fromNav: false, fromDevice: false, slot: { bank: 3, preset: 5 },
+    canUpdate: true, targetName: 'Reed Piano',
+  });
+  assert.match(update.title, /^Overwrite /);
+  assert.match(hold.title, /^Overwrite /);
+  assert.notStrictEqual(update.title, hold.title, 'and they are not the same row');
+  assert.strictEqual(update.sub, 'replaces the patch in your Patches tab');
+  assert.strictEqual(hold.sub, 'overwrites the preset on the Seven');
+  assert.ok(!/Update/.test(update.title), 'the word Update is gone from the title');
+});
+
+test('a patch with no name still gets a row that is not a blank quote', () => {
+  const [update] = saveRows({
+    changed: true, fromNav: true, fromDevice: false, canUpdate: true, targetName: '',
+  });
+  assert.strictEqual(update.title, 'Overwrite this patch');
+  assert.doesNotMatch(update.title, /“”/, 'never an empty pair of quotes');
+});
 
 // THE BANK 1 NOTE IS NOT A SUB-HEAD, and neither of today's two commits took
 // it. It is a `kind: 'note'` in the row's place — the only thing explaining why
@@ -244,29 +353,35 @@ test('the Bank 1 sentence has ONE definition, shared with the transfer runner', 
 });
 
 // ~~'Bank 1 still offers the update row when there is a file to update'~~ —
-// INVERTED 28 Nov 2026 rather than deleted, because the reasoning under it is
-// still true and still worth pinning: THE LOCK IS ON THE INSTRUMENT, not on
-// the library. A patch of your own, open while the Seven happens to sit on a
-// Bank 1 preset, was still yours to update; only the hold was impossible.
+// inverted 28 Nov 2026, and **INVERTED BACK 29 Nov 2026** with the row's
+// return. The original reasoning was right all along and is restored in its
+// own words: THE LOCK IS ON THE INSTRUMENT, not on the library. A patch of
+// your own, open while the Seven happens to sit on a Bank 1 preset, is still
+// yours to overwrite; only the hold is impossible.
 //
-// There is no update row now, so what is left to assert is the shape Bank 1
-// produces — ONE destination and the note saying why — and that being one of
-// your own does not change it.
-test('Bank 1 offers only Patches, whether or not the patch is one of your own', () => {
+// ASSERTED THREE WAYS IN TWO DAYS, which is worth saying plainly rather than
+// hiding: the row was there, then gone, then back. What moved was Daniel's
+// answer to whether the two Overwrite rows could be told apart — and the
+// sub-heads that arrived with the deletion are what settled it, so the final
+// state is not where it started.
+test('Bank 1 still offers the overwrite-patch row when there is a file to overwrite', () => {
   const own = saveRows({
     changed: true, slot: { bank: 1, preset: 1 }, canUpdate: true, targetName: 'Reed Piano',
   });
-  assert.deepStrictEqual(destinations(own), ['computer']);
   assert.deepStrictEqual(
     own.map((r) => (r.kind === 'note' ? 'note' : r.value)),
-    ['note', 'computer']
+    ['update', 'note', 'computer']
   );
-  // AND IT IS THE SAME DIALOG EITHER WAY. The library facts used to change this
-  // shape; nothing about the open file reaches these rows any more.
+  assert.strictEqual(own[0].title, 'Overwrite “Reed Piano”');
+  // AND THE NOTE IS STILL THE INSTRUMENT'S REFUSAL, sitting where the hold row
+  // would be — not a comment on the patch above it.
+  assert.strictEqual(own[1].text, BANK1_LOCKED);
+  // THE LIBRARY FACT IS WHAT CHANGES THIS SHAPE, which is the point: a patch
+  // that is not yours to overwrite gets the Bank 1 dialog without the row.
   const plain = saveRows({ changed: true, slot: { bank: 1, preset: 1 } });
   assert.deepStrictEqual(
-    own.map((r) => (r.kind === 'note' ? 'note' : r.value)),
-    plain.map((r) => (r.kind === 'note' ? 'note' : r.value))
+    plain.map((r) => (r.kind === 'note' ? 'note' : r.value)),
+    ['note', 'computer']
   );
 });
 
@@ -323,16 +438,21 @@ test('ON THE SEVEN offers two rows, and neither writes a file in place', () => {
   assert.deepStrictEqual(rows.map((r) => r.value), ['hold', 'computer']);
 });
 
-// ~~'an own patch offers three, update first'~~ — INVERTED. The shapes that
-// used to produce three rows produce the same two as any other, which is the
-// whole point: the dialog no longer depends on what is open behind it.
-test('an own patch offers the same two rows as anything else', () => {
+// ~~'an own patch offers three, update first'~~ — inverted 28 Nov, **INVERTED
+// BACK 29 Nov** with the row. From Save patch an own patch offers three again,
+// overwrite-patch first, and what IS open behind the dialog decides the set.
+test('an own patch offers three from Save patch, the patch overwrite first', () => {
   const own = saveRows({
     changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
   });
-  assert.deepStrictEqual(own.map((r) => r.value), ['hold', 'computer']);
+  assert.deepStrictEqual(own.map((r) => r.value), ['update', 'hold', 'computer']);
+  // AND IT IS NOT THE SAME DIALOG as a patch with nothing to write back to.
+  // For one day it was — "byte for byte the same rows" was the assertion here
+  // — and that sameness was the loss Daniel reversed: it meant no way to
+  // replace a patch at all.
   const plain = saveRows({ changed: true, slot: { bank: 3, preset: 5 } });
-  assert.deepStrictEqual(own, plain, 'byte for byte the same rows');
+  assert.deepStrictEqual(plain.map((r) => r.value), ['hold', 'computer']);
+  assert.notDeepStrictEqual(own, plain, 'what is open behind the dialog decides the set');
 });
 
 // ~~'the update row names the patch it would write into'~~ and ~~'an unnamed
@@ -343,18 +463,34 @@ test('an own patch offers the same two rows as anything else', () => {
 // (2026-08-22), so the row was named, with an unnamed fallback for a patch
 // with no name.
 //
-// WHAT REPLACES THEM is the opposite assertion: a NAME must not reach these
-// rows at all. A half-restored row is likelier than a fully restored one, and
-// a title carrying a patch name is what that looks like.
-test('no row names the open patch, however loudly it is passed one', () => {
-  for (const args of [
-    { changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano' },
-    { changed: true, slot: null, canUpdate: true, targetName: 'Reed Piano' },
-    { changed: false, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano' },
+// ~~'no row names the open patch, however loudly it is passed one'~~ —
+// **INVERTED BACK 29 Nov 2026.** That assertion was the mirror of the two
+// above and lived for one day. The naming decision is live again: Daniel met
+// the dialog this replaced while standing in Backups and could not tell which
+// patch was the target (2026-08-22), so the row is named.
+//
+// AND WHERE IT MUST NOT APPEAR IS NOW THE INTERESTING HALF. A name reaching a
+// dialog that offers no patch overwrite is a row half-restored — the title
+// built from `targetName` while the gate says no — so both directions are
+// pinned in one test.
+test('the patch overwrite names its file, and nothing else ever does', () => {
+  const named = rowsHtml(saveRows({
+    changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
+  }));
+  assert.match(named, /Reed Piano/, 'the row says which file it replaces');
+  assert.strictEqual((named.match(/Reed Piano/g) || []).length, 1,
+    'once — the sub names the TAB, not the file, so the name is not repeated');
+
+  for (const [why, args] of [
+    ['nothing changed, so there is nothing to write back',
+      { changed: false, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano' }],
+    ['a backup record cannot be rewritten',
+      { changed: true, slot: { bank: 3, preset: 5 }, canUpdate: false, targetName: 'Reed Piano' }],
+    ['and the guard on a bank slot is not offering the file at all',
+      { changed: true, fromNav: true, fromDevice: true, slot: { bank: 3, preset: 5 },
+        canUpdate: false, targetName: 'Reed Piano' }],
   ]) {
-    const html = rowsHtml(saveRows(args));
-    assert.doesNotMatch(html, /Reed Piano/,
-      'the open file is not named anywhere in the dialog');
+    assert.doesNotMatch(rowsHtml(saveRows(args)), /Reed Piano/, why);
   }
 });
 

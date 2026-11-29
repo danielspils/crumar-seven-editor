@@ -145,37 +145,74 @@
   ui.check(cb.top >= hb.bottom - 1, 'the rows are stacked, not side by side');
   ui.check(Math.abs(hb.width - cb.width) < 1, 'and the same width');
 
-  // ── NO THIRD ROW, in Patches or anywhere else (Daniel, 28 Nov 2026) ─────
+  // ── THE TWO DOORS, SIDE BY SIDE AND DRAWN (Daniel, 29 Nov 2026) ─────────
   //
-  // ~~THREE ROWS, in Patches~~ until this commit. One of your own patches
-  // offered all three destinations at once, and this was the case most worth
-  // LOOKING at — three similar-sounding choices stacked is exactly the reading
-  // problem the dialog exists for. It turned out not to be a case that could
-  // be made to read: `Update “Reed Piano”` and `Overwrite Bank 3 · Preset 5`
-  // are a file and an instrument, and Daniel asked twice whether they were the
-  // same action.
+  // ~~NO THIRD ROW, in Patches or anywhere else~~ — that was 28 Nov, for one
+  // day. ~~THREE ROWS, in Patches~~ was the day before it. **IT IS THREE
+  // AGAIN, from Save patch, and ONE from the leave guard**, which is the
+  // reversal Daniel took after testing the dialog on hardware.
   //
-  // **THIS IS THE REGRESSION MOST LIKELY TO BE REINTRODUCED**, by somebody
-  // restoring what looks like a missing option, so it is asserted on the DRAWN
-  // dialog and not only on the rows. The arguments the old row needed are
-  // still passed in, which is what a half-restoration looks like from here.
-  const own = SevenSavePlan.saveRows({
+  // ASSERTED THREE WAYS IN TWO DAYS, said plainly rather than quietly
+  // rewritten: three rows, then two, then three-or-one by door. What moved was
+  // not the decision each time but the QUESTION being answered — and the
+  // sub-heads that landed with the deletion are what made `Overwrite “Reed
+  // Piano”` and `Overwrite Bank 3 · Preset 5` tellable apart, so the row could
+  // come back. Without them this case genuinely could not be made to read:
+  // Daniel asked twice, of the built dialog, whether the two were the same
+  // action.
+  //
+  // THIS IS STILL THE CASE MOST WORTH LOOKING AT — three similar choices
+  // stacked is the reading problem the dialog exists for — so it is asserted
+  // on the DRAWN dialog and not only on the rows.
+  const ownArgs = {
     changed: true, slot: { bank: 3, preset: 5 }, canUpdate: true, targetName: 'Reed Piano',
-  });
-  ui.check(seen(own) === 'hold,computer',
-    `one of your own offers the same two rows as anything else (got ${seen(own)})`);
+  };
+  const own = SevenSavePlan.saveRows({ ...ownArgs, fromNav: false });
+  ui.check(seen(own) === 'update,hold,computer',
+    `Save patch offers one of your own all three destinations (got ${seen(own)})`);
   m.body.innerHTML = SevenSavePlan.rowsHtml(own);
   await ui.sleep(200);
   const drawnOwn = [...m.body.querySelectorAll('.sv-row')];
-  ui.check(drawnOwn.length === 2, `two rows on screen, not three (${drawnOwn.length})`);
-  ui.check(!m.body.querySelector('[data-sv="update"]'),
-    'nothing on screen offers to update the open patch');
-  ui.check(!/Reed Piano/.test(m.body.textContent),
-    'and the open patch is not named anywhere in the dialog');
+  ui.check(drawnOwn.length === 3, `three rows on screen (${drawnOwn.length})`);
+  ui.check(!!m.body.querySelector('[data-sv="update"]'),
+    'the patch overwrite is offered again — there is a way to replace a patch');
+  ui.check(/Reed Piano/.test(m.body.textContent),
+    'and the row names the file it would replace');
+  // THE VERB IS THE SAME IN ALL THREE NOW. "Update" was the odd one out, and
+  // it is the word this case could not carry: both rows replace something, and
+  // only the destination differs.
   ui.check(!/\bUpdate\b/.test(m.body.textContent),
-    'nor is the word Update, which is the half-restored case');
+    'and the word Update appears nowhere — every row says Overwrite or Save');
+  const ownTitles = drawnOwn.map((el) => titleOf(el));
+  ui.note(`Save patch, on one of your own: ${ownTitles.map((t) => `"${t}"`).join(' · ')}`);
+  ui.check(ownTitles.filter((t) => /^Overwrite /.test(t)).length === 2,
+    'two rows named Overwrite, differing only in where');
+
+  // AND THE GUARD, ON THE SAME PATCH, OFFERS ONE ROW. This is the half a
+  // row-level test cannot see on screen: the same arguments, the other door.
+  const ownGuard = SevenSavePlan.saveRows({ ...ownArgs, fromNav: true });
+  ui.check(seen(ownGuard) === 'update',
+    `the guard offers only to put it back (got ${seen(ownGuard)})`);
+  m.body.innerHTML = SevenSavePlan.rowsHtml(ownGuard);
+  await ui.sleep(200);
+  const drawnGuard = [...m.body.querySelectorAll('.sv-row')];
+  ui.check(drawnGuard.length === 1, `one row on screen from the guard (${drawnGuard.length})`);
+  ui.check(!m.body.querySelector('[data-sv="computer"]'),
+    'and no copy row — a copy is a different request, not "don\'t lose this"');
+  ui.note(`the guard, on one of your own: "${titleOf(drawnGuard[0])}"`
+    + ` / "${subOf(drawnGuard[0])}"`);
+
+  // PUT THE THREE-ROW DIALOG BACK for the measurements below, which are about
+  // the rows' geometry rather than about which door drew them.
+  m.body.innerHTML = SevenSavePlan.rowsHtml(own);
+  await ui.sleep(200);
+  // RE-QUERIED, because the re-render above replaced the nodes. The previous
+  // `drawnOwn` elements are detached, and a detached element measures 0x0 —
+  // which would have passed the stacking check and failed the sub-height one
+  // for a reason that has nothing to do with the dialog.
+  const drawnAgain = [...m.body.querySelectorAll('.sv-row')];
   let lastBottom = -1;
-  for (const el of drawnOwn) {
+  for (const el of drawnAgain) {
     const r = el.getBoundingClientRect();
     ui.note(`"${titleOf(el)}" / "${subOf(el)}" — ${Math.round(r.height)}px`
       + ` at y ${Math.round(r.top)}`);
@@ -190,7 +227,12 @@
   m.body.innerHTML = SevenSavePlan.rowsHtml(quiet);
   await ui.sleep(200);
   const oneRowHeight = Math.round(dialog.getBoundingClientRect().height);
-  ui.note(`dialog height: two rows ${twoRowHeight}, one ${oneRowHeight}`);
+  // THREE ROWS NOW, not two — the dialog on screen above is Save patch on one
+  // of your own, which is the tallest shape the chooser has. The variable name
+  // is left alone because the two checks below are RELATIVE and read better
+  // as "more rows than one"; what matters is that the figure recorded here is
+  // the three-row dialog.
+  ui.note(`dialog height: three rows ${twoRowHeight}, one ${oneRowHeight}`);
   // THE NUMBERS MOVED TWICE ON 28 NOV 2026 — down when the sub-heads went,
   // back up when these ones arrived, and down again by a whole row when
   // `update` was deleted. They are RECORDED, never asserted: the two checks
