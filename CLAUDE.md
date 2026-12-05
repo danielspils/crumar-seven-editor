@@ -173,6 +173,63 @@ is the instrument's behaviour, not something this app introduced, and it is
 documented in `docs/protocol.md` because someone reading the protocol layer
 needs to know before they write a logger.
 
+### 8. Nothing writable ever goes in the install directory
+
+Everything written at runtime goes through `app.getPath('userData')`. On
+Windows the install directory may be under `Program Files`, which a normal
+user cannot write; on macOS the bundle is replaced wholesale on update. **Two
+failure modes, and the second is the expensive one:** a write that is refused
+(`Access is denied. (os error 5)`), and a write that SUCCEEDS and is then
+deleted by the next auto-update — so the cost returns on **every** update, not
+only first run.
+
+Handed over from JP Patches, 5 Dec 2026 (its CLAUDE.md trap #40). That app
+created its Python venv at `C:\Program Files\JP Patches\resources\jx3p\.venv`;
+first run died for a normal Windows user, who worked it out himself by running
+as administrator once. Fixed in JP 0.9.0 by moving it to userData. Where the
+write had succeeded, every update deleted the venv and the 30-second stall
+before the first Send came back.
+
+**AUDITED 5 Dec 2026 — this repo is clean.** Re-run the audit rather than
+trusting the table: grep every write, `mkdir` and subprocess working directory
+in `src/` and resolve where its path comes from. `__dirname`,
+`process.resourcesPath` and `app.getAppPath()` **are** the install directory.
+Dev tooling under `tools/` or `test/` does not count; it is never packaged.
+
+| what gets written                      | where it goes                          |
+|----------------------------------------|----------------------------------------|
+| library (patches, setlists, backups)   | `userData/Library`                     |
+| telemetry, donations, notes-seen       | `userData`                             |
+| globals-cleanup, demo-cleanup markers  | `userData`                             |
+| slot-check log                         | `userData/slot-checks.log`             |
+| seven-midi's pending-restore marker    | `userData`                             |
+| patch export, instrument report        | a path the user picks in a save dialog  |
+| Capture Window                         | `getPath('desktop')`                   |
+| `SEVEN_SHOT`, `SEVEN_REEL`             | dev-only env paths                     |
+
+**Every `__dirname` in `src/` is a READ** — the schema, the factory defaults,
+the fixture library, `preload.js`, `index.html`. No write, no `mkdir` and no
+subprocess cwd resolves from the install directory, and nothing reads
+`process.cwd()` at all.
+
+**THE SHAPE DIFFERS FROM JP's, and that is why this repo cannot acquire the
+bug by the same route.** There is no Python, no venv and no subprocess here.
+`@julusian/midi` is a native module loaded in-process from `node_modules`,
+which ships read-only inside the bundle and is never written to. The two apps
+are not equivalent on this point — do not reason from one to the other.
+
+**`electron-builder.yml`'s `files:` allowlist is where such a mistake would
+first become visible**, because anything writable in the bundle has to pass
+through it. Listed today: `package.json`, `src/`, `schema/`, `data/`,
+`assets/`, `fixtures/sample-library.json` — all read at runtime, none written.
+
+One thing the audit turned up that the handoff did not ask about: `nsis:
+perMachine: false`, so the Windows installer defaults to a **per-user**
+location rather than `Program Files`. That makes failure mode 1 unlikely by
+default and **not** impossible, because `allowToChangeInstallationDirectory:
+true` lets the user put the app in `Program Files` themselves. Failure mode 2
+applies wherever it installs.
+
 ---
 
 ## Layout
