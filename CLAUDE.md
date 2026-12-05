@@ -1489,6 +1489,28 @@ evidence under it.** Do not delete the entry.
   one.** That is the whole point: the record of the decision is the deliverable,
   not the tidiness of the file.
 
+### A DELETE COMMIT IS NOT THE STATE OF THE BRANCH (2026-12-05)
+
+**When an audit is about to say a thing is GONE, grep the source before
+reporting it.** The 1.5.7 release-note audit reported "there is no longer any
+way to overwrite an existing library patch", citing `37a707a` — which did
+delete the `Update “X”` row, and recorded the loss in its own message. But
+`0722fa2`, three commits later, BROUGHT IT BACK as `Overwrite “<name>”`:
+`updateRow()` in `src/save-plan.js`, pushed from both doors, and tested on the
+instrument by Daniel on 4 Dec. The claim was true for a few hours of branch
+history and false in the shipped code. One grep would have caught it.
+
+An audit that walks commits in isolation reports **the state of a moment, not
+the state of the branch** — and 183 commits is long enough for a thing to be
+removed, reconsidered and restored with neither commit mentioning the other.
+`git log` establishes what happened; only the code establishes what is true
+now. It bites hardest on a claimed REMOVAL, because that is the one line in a
+release note that sends a reader hunting for a feature that is still there.
+
+Same shape as the audit of 20 Nov, which found eight list entries describing
+work that had since landed. There the stale record was a document; here it was
+a commit. Neither is current state.
+
 ## THE APP MEASURES ITSELF, SO DEVELOPMENT MUST NOT COUNT (2026-08-25)
 
 The daily ping shipped with `src/telemetry.js` deciding and `main.js` sending
@@ -2020,6 +2042,45 @@ The last one is the one worth noting: it is the check that the instrument is
 STILL there after the final reply, and a suite that passed without it would
 have let a half-read patch be saved under a name. It was written with a test
 beside it, which is why it fails rather than passes quietly.
+
+**1.5.7 (2026-12-05): 10 mutations, 7 caught, 3 MISSED — and the three misses
+are one hole.** Aimed where the branch's 183 commits landed, and deliberately
+NOT a re-run of the sweeps the commits already carry (the grid's own 7, the
+new-install flag's 6, the narrow pane's 2, the save doors' 3). Those passed
+once; this went at the seams they left.
+
+| mutation | result |
+|---|---|
+| the nav door's `return rows` after `updateRow()` removed | 2 fail |
+| Save patch's overwrite row loses its `changed` gate | 1 fail |
+| the pill's raw guard becomes `Number(attr)` | 1 fail |
+| `first` rides along on `decide()`'s opted-out return | 1 fail |
+| `recordPing`'s `first === true` loosened to `first` | 1 fail |
+| `.car-step` keeps `max-width: 100%` and gains `min-width: 20px` | npm test **GREEN**, scenario 3 RED |
+| boot-loader's `if (attached)` forced true | cable-out RED, npm test blind |
+| the retract decided by `ev.ok` | **GREEN — MISS** |
+| the feed never adds the slot to `backupReached` | **GREEN — MISS** |
+| the cap lights `ev.n` instead of `ev.n - 1` | **GREEN — MISS** |
+
+**ALL THREE MISSES ARE `app.js`'s BACKUP-PROGRESS WIRING, and nothing covers
+it behaviourally.** The pieces each side of it are covered well, which is why
+the gap is invisible: `modal-panel.test.js` drives `paintBackup` as a pure
+function with a set handed to it, `source-wiring.test.js` pins the STRING
+`done: backupReached` at three call sites, and `backup-grid.js` builds and
+paints its own grid rather than the app's. So which slot the app puts in the
+set, whether it accumulates at all, and which one it takes back out are
+answered by no assertion anywhere. `ev.ok` surviving is the sharpest of the
+three: the comment beside that line says "`ev.ok` CANNOT STAND IN FOR THIS",
+names the cancel-versus-timeout case that distinguishes them, and no test
+makes it so — a documented distinction with nothing holding it.
+
+**AND THE CSS MISS IS A LESSON ABOUT THE GUARD, NOT ABOUT THE RULE.**
+`css-hazards.test.js` asserts that `max-width: 100%` is PRESENT in
+`.car-step`'s body — so a `min-width: 20px` added beside it leaves every
+assertion green while putting the 20px floor straight back. A text match
+cannot see a declaration it was not told about. Only
+`save-patch-survives-narrow` at 520px caught it, with the same three red lines
+the original fix recorded, which is the scenario earning its place.
 
 Some habits that this project earned the hard way:
 
