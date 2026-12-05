@@ -25,6 +25,39 @@
 
   const rowKey = (e) => `${e.file} ${e.patchIndex}`;
 
+  // THE FILENAME WITHOUT ITS EXTENSION, for display only. Fifteen characters
+  // identical on every missing-file row, and the full name is still on the
+  // row's title.
+  const stemOf = (file) => String(file).replace(/\.sevenlib\.json$/i, '');
+
+  // TRUNCATE IN THE MIDDLE, NEVER AT THE END.
+  //
+  // The two in front of Daniel were `shapes-clav-3-2` and `shapes-clav-4-2`:
+  // they share a prefix, so end-truncation renders BOTH as "shapes-clav…" and
+  // the row stops identifying which file it lost — which is the only thing it
+  // is for. `text-overflow: ellipsis` cannot do this; it only clips the end.
+  //
+  // CSS, NOT A MEASURED JS TRUNCATION, because it is less machinery and it
+  // cannot go stale: a head that shrinks with its own ellipsis beside a tail
+  // that never shrinks. The browser does the measuring, at every width, with
+  // no resize listener and no font assumptions. A JS version would have to
+  // measure text, re-run on every resize and re-render, and be wrong between
+  // the two.
+  //
+  // THE TAIL IS THE LAST SIX CHARACTERS, which is what carries a dedupe
+  // suffix (`-3-2`, `-12`). A shorter stem keeps all of itself.
+  const TAIL_CHARS = 6;
+  const midTruncate = (text) => {
+    const s = String(text);
+    if (s.length <= TAIL_CHARS + 1) return `<span class="tm-whole">${esc(s)}</span>`;
+    const head = s.slice(0, s.length - TAIL_CHARS);
+    const tail = s.slice(s.length - TAIL_CHARS);
+    return '<span class="trunc-mid">'
+      + `<span class="tm-head">${esc(head)}</span>`
+      + `<span class="tm-tail">${esc(tail)}</span>`
+      + '</span>';
+  };
+
   // Four banks of eight. A backup run cannot capture more than this many.
   const SLOT_COUNT = 32;
 
@@ -93,7 +126,7 @@
   //
   // A save taken off the instrument lands in Patches among patches that were
   // built there, and without this it arrives unexplained — the thing §3 of
-  // out/save-what-you-hear.md asked for.
+  // docs/save-what-you-hear.md asked for.
   //
   // NOT A NEW FIELD. The store has written `origin.copiedFrom.bank` since
   // 2026-08-21, for copies of backup records, and nothing ever displayed it —
@@ -134,11 +167,37 @@
   // The stored name is untouched (renaming still edits what actually exists,
   // as in the bank list) — only the display drops the part its own row already
   // states, and the sound cell goes quiet when it would echo the name.
+  // THE GENERATED BACKUP NAME, REBUILT RATHER THAN PARSED (16 Nov 2026).
+  //
+  // This stripped `^Bank \d+ Preset \d+ — ` with a regex, and a regex cannot
+  // tell a name the app generated from a name a PLAYER chose. "Bank 3 Preset
+  // 5 — my live rig" is a legal patch name and would silently lose its first
+  // three words.
+  //
+  // So the question is asked structurally: build the name a backup WOULD have
+  // been given from the record's own origin and sound, and strip only when
+  // the stored name equals it EXACTLY. Anything else is a name somebody
+  // meant, including a borrowed one — which is the single case where the
+  // stored name is the meaningful part and must survive untouched.
+  const generatedBackupName = (entry) => {
+    const o = entry && entry.origin;
+    if (!o || o.kind !== 'backup') return null;
+    if (!Number.isInteger(o.bank) || !Number.isInteger(o.preset)) return null;
+    if (!entry.soundName) return null;
+    return `Bank ${o.bank} Preset ${o.preset} — ${entry.soundName}`;
+  };
+
+  // WHAT A ROW SHOWS. The full stored name stays on the row's title, so the
+  // exact thing on disk is always one hover away — this only decides what is
+  // worth the width.
   function displayName(entry) {
-    // Any "Bank N Preset M — " prefix, not only one matching this patch's own
-    // origin: a COPY keeps the prefix in its stored name while having no slot
-    // of its own, and showed up as "Bank 1 …" truncated (Daniel, 2026-08-13).
-    return String(entry.name || '').replace(/^Bank\s*\d+\s*Preset\s*\d+\s*—\s*/, '');
+    const stored = String((entry && entry.name) || '');
+    const generated = generatedBackupName(entry);
+    // THE SLOT IS ALREADY ON THE ROW in other form; the SOUND is not. A
+    // generated name truncates to "Bank 3 Preset 8 — " in a narrow column,
+    // which is the half the row can already tell you.
+    if (generated && stored === generated) return entry.soundName;
+    return stored;
   }
 
 
@@ -180,7 +239,7 @@
     if (entry.invalid) {
       return (
         `<div class="lib-row lib-row-invalid" title="${esc(entry.error || 'Unreadable file')}">` +
-        `<span class="patch-name">${esc(entry.name)}</span>` +
+        `<span class="patch-name" title="${esc(entry.name)}">${esc(entry.name)}</span>` +
         `<span class="patch-sound">unreadable</span>` +
         `<span class="badge badge-warn">⚠ Invalid</span>` +
         `</div>`
@@ -225,7 +284,8 @@
     // Every patch says its age, and the verb says how it got here — in the
     // words the app already uses elsewhere. "Captured" was the file format's
     // internal term leaking into the window; the button says "Back up
-    // instrument", so the row says "backed up" (Daniel, 2026-08-13).
+    // Seven", so the row says "backed up" (Daniel, 2026-08-13; the button
+    // was "Back up instrument" then, and the VERB is what this follows).
     // NO DATE. This list is current state now — the newest record per slot —
     // so "backed up today" on every row is a column of the same word, and for
     // a patch you made the date was already the least useful thing on the line.
@@ -259,8 +319,30 @@
       `<span class="lib-row-wrap"${opts.readOnly ? ' data-in-run' : ''}>` +
       `<button type="button" class="lib-row lib-patch${selected ? ' selected' : ''}" data-file="${esc(entry.file)}" data-pi="${entry.patchIndex}"${opts.readOnly ? '' : ' draggable="true"'}${tip ? ` title="${esc(tip)}"` : ''}>` +
       `<span class="patch-num">${lead}</span>` +
-      `<span class="patch-name">${esc(name)}</span>` +
-      `<span class="lib-origin">${esc(context)}</span>` +
+      // THE TITLE CARRIES THE FULL STORED NAME, which is what makes it safe
+      // for the display to show less: a generated backup name shows its
+      // SOUND, and the slot it came from is one hover away rather than gone.
+      `<span class="patch-name" title="${esc(entry.name || name)}">${esc(name)}</span>` +
+      // THE SOUND, NOT WHERE IT CAME FROM (Daniel, 2026-11-15: "I would never
+      // care about where it came from").
+      //
+      // This cell held fromSlotLine(o) — "from Bank 3 · Preset 5", the slot a
+      // patch was captured from — on the few rows that had one. Two reasons it
+      // is gone, and the second is the one that settles it:
+      //
+      //   IT DECAYS. Daniel's list has three rows reading "from Bank 3 ·
+      //   Preset 5": three generations of one slot, two of them naming
+      //   something that no longer holds what they say.
+      //
+      //   THE SAME COLUMN MEANS THE SOUND IN THE SEVEN LIST. One position,
+      //   two meanings, which is the thing DESIGN.md's vocabulary exists to
+      //   prevent. Now both lists answer "what is this" in the same place.
+      //
+      // THE PROVENANCE IS NOT DELETED — only unlisted. It stays in the patch
+      // file and stays in the detail pane, where putting a patch back where it
+      // came from is an action you can actually take. A list is for telling
+      // rows apart; that is a thing you do to one.
+      `<span class="lib-origin">${esc(entry.soundName || '')}</span>` +
       `<span class="patch-sound"></span>` +
       // The Patches list carries NO pill. Which engine a patch uses is
       // answered the moment you select it — the centre column says it in
@@ -367,9 +449,8 @@
     // three tabs overlap (Daniel, 2026-08-13). The cost, accepted: you cannot
     // browse every Rhodes you have ever had in one place; a captured one is
     // reached through its backup.
-    const list = data.patches.filter(
-      (e) => inList(e) && matches(e, state.search)
-    );
+    const inScope = data.patches.filter(inList);
+    const list = inScope.filter((e) => matches(e, state.search));
     if (!list.length) {
       return `<div class="lib-empty">${state.search
         ? 'No patches match the search.'
@@ -489,7 +570,28 @@
   // opposed to a setlist someone built for a gig.
   // "failed" is what a stopped run is called now; ", partial" is what runs
   // before 2026-08-16 wrote, and those setlists are still on disk.
-  const BACKUP_NAME = /^Bank ([1-4]) setlist \((\d{4}-\d{2}-\d{2})(, (?:partial|failed))?\)$/;
+  // THREE NAME FORMATS ARE ON DISK, AND ALL THREE MUST KEEP MATCHING.
+  //
+  //   Bank 1 setlist (2026-08-09)                 the original
+  //   Bank 1 setlist (2026-08-09, partial)        before 2026-08-16
+  //   Bank 1 setlist (2026-08-09, failed)         after it
+  //   Bank 1 setlist (2026-11-16 15:42)           from 16 Nov 2026, per RUN
+  //   Bank 1 setlist (2026-11-16 15:42, failed)
+  //
+  // THE TIME IS OPTIONAL AND THE REGEX WAS WIDENED, NEVER REPLACED. The
+  // Backups tab is built entirely from names matching this, so a format that
+  // stops matching does not render wrong — it DISAPPEARS, taking a real
+  // backup record out of the UI while leaving it on disk. Rule 1.
+  //
+  // NAMED GROUPS, deliberately. Adding the optional time shifts every
+  // positional index after it, and the flag group moved from 3 to 4 — the
+  // kind of change that compiles, runs, and quietly reads a date as a
+  // partial-flag. Named groups cannot drift that way.
+  const BACKUP_NAME = new RegExp(
+    '^Bank (?<bank>[1-4]) setlist '
+    + '\\((?<date>\\d{4}-\\d{2}-\\d{2})(?: (?<time>\\d{2}:\\d{2}))?'
+    + '(?<flag>, (?:partial|failed))?\\)$'
+  );
 
   // Most recently touched first — made, edited, or opened. A backup run stamps
   // the four setlists it writes, so the last run sits at the top until you go
@@ -511,7 +613,14 @@
   const createdKey = (s, i) => {
     if (s.createdAt) return `9:${s.createdAt}`;
     const m = BACKUP_NAME.exec(s.name);
-    if (m) return `1:${m[2]}:${String(9 - Number(m[1])).padStart(2, '0')}`;
+    // THE TIME JOINS THE KEY where there is one, so two runs of the same day
+    // sort against each other rather than tying. A name without one sorts as
+    // 00:00, which puts a pre-16-Nov record below that day's timed runs —
+    // correct, since it was written before them.
+    if (m) {
+      return `1:${m.groups.date} ${m.groups.time || '00:00'}`
+        + `:${String(9 - Number(m.groups.bank)).padStart(2, '0')}`;
+    }
     return `0:${String(10000 + i).padStart(6, '0')}`;
   };
 
@@ -534,16 +643,22 @@
     data.setlists.forEach((s, i) => {
       const m = BACKUP_NAME.exec(s.name);
       if (!m) return;
-      const date = m[2];
-      const partial = !!m[3];
-      const key = s.runId || `${date}${partial ? '|partial' : ''}`;
+      const date = m.groups.date;
+      const partial = !!m.groups.flag;
+      // THE DATE FALLBACK IS KEPT, and now carries the time when the name has
+      // one. A setlist predating runId still groups by date-plus-flag, which
+      // is what separated the only case that actually occurred; a timed name
+      // without a runId — which nothing writes, but which a hand-edited file
+      // could hold — separates by the minute instead of merging.
+      const key = s.runId
+        || `${date}${m.groups.time ? ` ${m.groups.time}` : ''}${partial ? '|partial' : ''}`;
       if (!runs.has(key)) runs.set(key, { key, date, partial: false, startedAt: null, banks: [] });
       const run = runs.get(key);
       if (partial) run.partial = true;
       // The run's own instant, when it has one. It is what orders two runs of
       // the same day; without it there is nothing finer than the date.
       if (s.runId && (!run.startedAt || s.runId < run.startedAt)) run.startedAt = s.runId;
-      run.banks.push({ bank: Number(m[1]), index: i, name: s.name });
+      run.banks.push({ bank: Number(m.groups.bank), index: i, name: s.name });
     });
     for (const run of runs.values()) run.banks.sort((a, b) => a.bank - b.bank);
     // NEWEST FIRST, and within a day the run that started later comes first.
@@ -600,12 +715,13 @@
     // NO LOCK GLYPH. On the instrument it says "Crumar reserves Bank 1"; in a
     // backup it would be decoration attached to a fact that does not apply —
     // these eight records can be sent to any bank.
+    // THE ACTION LINE. The back button and the run's date moved up to the bar
+    // (detailHead), which is also what stopped the centred date colliding
+    // with "Send Bank 1 to Seven →". What is left is the action, if there is
+    // one — an empty line draws nothing, since .lib-setlist-head:empty is
+    // display:none.
     const runHead = (extra) => (
-      '<div class="lib-setlist-head">' +
-      '<button type="button" class="lib-back" data-backup-back>‹ Backups</button>' +
-      `<span class="lib-setlist-name">${esc(fmtDateLong(run.date))}` +
-      `${run.partial ? ' · failed' : ''}</span>` + (extra || '') +
-      '</div>'
+      '<div class="lib-setlist-head">' + (extra || '') + '</div>'
     );
     const slotsOf = (b) => (data.setlists[b.index] || {}).slots || [];
 
@@ -618,9 +734,10 @@
       // each row says which bank and slot it came from ("2·3") because the
       // heading that used to say it is gone. Clearing brings the tabs back.
       if (searching) {
-        const hits = run.banks.flatMap((b) => slotsOf(b).map((f, i) => ({
+        const all = run.banks.flatMap((b) => slotsOf(b).map((f, i) => ({
           entry: f ? byFile.get(f) : null, bank: b.bank, preset: i + 1,
-        }))).filter((x) => x.entry && matches(x.entry, state.search));
+        })));
+        const hits = all.filter((x) => x.entry && matches(x.entry, state.search));
         return runHead('') + (hits.length
           ? `<div class="lib-group">${hits.map((x) => renderPatchRow(
             x.entry, state, { flat: true, readOnly: true, n: `${x.bank}·${x.preset}` }
@@ -657,7 +774,7 @@
   function renderBackupList(data, state) {
     const runs = backupRuns(data);
     if (!runs.length) {
-      return '<div class="lib-empty">No backups yet. “Back up instrument” reads all ' +
+      return '<div class="lib-empty">No backups yet. “Back up Seven” reads all ' +
         '32 presets and writes down what the Seven held.</div>';
     }
     return runs.map((r, i) => {
@@ -706,14 +823,29 @@
   }
 
   function renderSetlistList(data, state) {
+    // THE SEARCH FILTERS HERE NOW (Daniel, 2026-11-15). The box has been in
+    // the bar on this tab all along and narrowed nothing: typing hid no row,
+    // and the count beside it was suppressed precisely because a count over an
+    // unfiltered list would have read "3 of 3" forever. A control that does
+    // nothing is worse than no control — you cannot tell it from a list with
+    // no matches in it.
+    //
+    // BY NAME, which is all a setlist has. A setlist's own identity is the
+    // name somebody typed; its slots are patches that the Patches tab already
+    // searches. Matching on contents would mean a search for "Rhodes"
+    // returning setlists with no "Rhodes" in their names, which reads as a
+    // broken filter rather than a clever one.
+    const q = String(state.search || '').trim().toLowerCase();
     // The original index travels with each row: everything downstream (rename,
     // delete, send, open) addresses setlists by their position in the FILE, so
     // this ordering is display only and never renumbers anything.
-    const rows = data.setlists
+    const mine = data.setlists
       .map((s, i) => ({ s, i, key: createdKey(s, i) }))
       // A setlist is something YOU made. The dated records a backup writes are
       // backups, and they live under their own tab (Daniel, 2026-08-13).
-      .filter(({ s }) => !BACKUP_NAME.test(s.name))
+      .filter(({ s }) => !BACKUP_NAME.test(s.name));
+    const kept = q ? mine.filter(({ s }) => (s.name || '').toLowerCase().includes(q)) : mine;
+    const rows = kept
       // SORT FIRST, then number. Numbering before the sort assigned the file's
       // order to rows that were about to be rearranged, so the newest setlist
       // sat at the top wearing the number 2 (Daniel, 2026-08-14). The intent
@@ -747,8 +879,15 @@
         }
         const filled = s.slots.filter(Boolean).length;
         // Users think in patches; the 8-slot capacity is visible in the slot
-        // view itself. Note the empties only when there are any.
-        const label = `${filled} patch${filled === 1 ? '' : 'es'}` + (filled < 8 ? ` · ${8 - filled} empty` : '');
+        // view itself.
+        //
+        // AND THE EMPTIES ARE NOT WORTH SAYING (Daniel, 17 Nov 2026). This
+        // read "0 patches · 8 empty", which is the same fact twice: a setlist
+        // is always eight slots, so the number of empties is 8 minus the
+        // number stated immediately before it. The clause that was there
+        // ("note the empties only when there are any") was the reasoning for
+        // suppressing it at 8 of 8 and it applies the whole way down.
+        const label = `${filled} patch${filled === 1 ? '' : 'es'}`;
         return (
           // Delete was reachable only by right-click, which nothing advertised.
           // Same trash icon a slot uses — one vocabulary for "remove this".
@@ -756,7 +895,7 @@
           `<div class="lib-row lib-setlist-row" draggable="true">` +
           `<button type="button" class="lib-setlist" data-setlist="${i}">` +
           `<span class="patch-num">${n}</span>` +
-          `<span class="patch-name">${esc(s.name)}</span>` +
+          `<span class="patch-name" title="${esc(s.name)}">${esc(s.name)}</span>` +
           `<span class="patch-sound">${label}</span>` +
           `</button>` +
           // No Send here. The row already carries a name, a count, a delete
@@ -778,7 +917,26 @@
       .join('');
     const create = state.creatingSetlist
       ? `<div class="lib-row lib-setlist-renaming"><input class="setlist-input lib-autofocus" data-setlist-create type="text" placeholder="Setlist name…" spellcheck="false"></div>`
-      : `<button type="button" class="lib-new-setlist">＋ Create new setlist</button>`;
+      // THE STRIP IS THE STICKY PART, THE BUTTON IS THE CONTROL (17 Nov
+      // 2026). It used to be one full-bleed element doing both jobs, so an
+      // outlined button could not be made of it: a 100%-wide bordered box
+      // reads as a panel, not a control. The wrapper keeps the pinning, the
+      // background and the top rule — all three are needed or the rows show
+      // through as they scroll under it — and the button inside is only as
+      // wide as its words.
+      : '<div class="lib-new-setlist-bar">'
+        + '<button type="button" class="lib-new-setlist">＋ Create new setlist</button>'
+        + '</div>';
+    // A SEARCH THAT MATCHED NOTHING IS NOT AN EMPTY LIBRARY. Saying "No
+    // setlists yet" over a hidden list would be the same wrong answer the
+    // offline badge gave: a state described from the wrong cause.
+    if (q && !kept.length) {
+      return `<div class="lib-empty">No setlists match “${esc(state.search)}”.</div>` + create;
+    }
+    // Left as data.setlists, not `mine`: whether the "no setlists yet" state
+    // should also appear for a library holding only backups is a separate
+    // question from this one, and changing it here would be a second change
+    // riding along inside a search fix.
     const empty = !data.setlists.length && !state.creatingSetlist
       ? `<div class="lib-empty">No setlists yet. A setlist is a bank’s worth of patches — 8 slots — staged for a gig or a transfer.</div>`
       : '';
@@ -875,7 +1033,7 @@
         return `<button type="button" class="pick-row" data-pick-file="${esc(entry.file)}" ` +
           `data-pi="${entry.patchIndex}">` +
           `<span class="patch-num">${i + 1}</span>` +
-          `<span class="patch-name">${esc(displayName(entry))}</span>` +
+          `<span class="patch-name" title="${esc(entry.name || displayName(entry))}">${esc(displayName(entry))}</span>` +
           `<span class="patch-sound">${esc(entry.soundName)}</span></button>`;
       }).join('');
       return `<div class="lib-group"><div class="lib-group-title">Bank ${b.bank}</div>${rows}</div>`;
@@ -1134,7 +1292,8 @@
           return (
             `<div class="lib-slot lib-slot-empty${pulse(i)}" data-slot="${i}">` +
             `${num}<span class="slot-text">Empty</span><span class="lib-badges"></span>` +
-            `<span class="lib-origin">${clearedEntry(i) ? esc(originLine(clearedEntry(i))) : ''}</span>` +
+            `<span class="lib-origin"${clearedEntry(i) ? ` title="${esc(originLine(clearedEntry(i)))}"` : ''}>` +
+            `${clearedEntry(i) ? esc(originLine(clearedEntry(i))) : ''}</span>` +
             `<span class="patch-sound"></span>` +
             `<span class="slot-controls">${undoBtn(i)}${assignBtn(i)}</span></div>`
           );
@@ -1147,11 +1306,29 @@
         const entry = byFile.get(file);
         if (!entry) {
           return (
-            `<div class="lib-slot lib-slot-missing" data-slot="${i}" draggable="true" title="Referenced file is not in the library folder">` +
-            `${num}<span class="slot-text">Missing file: ${esc(file)}</span>` +
+            // ONE VOICE, NOT THREE (Daniel, 16 Nov 2026). This row used to
+            // say "Missing file: <name>.sevenlib.json", a `(missing)`
+            // sound-tag AND two tooltips wording the same fact differently.
+            // The sentence in var(--warn) is the statement; the badge was
+            // the second voice and most of what crowded the right-hand end.
+            //
+            // THE EXTENSION IS DROPPED FROM THE DISPLAY — fifteen characters
+            // identical on every one of these rows — and the row's own title
+            // becomes the FULL filename. That title is now the only place
+            // the exact name exists, so it has to stay reachable.
+            //
+            // NO NAME IS DERIVED FROM THE SLUG. A setlist slot holds a
+            // filename and nothing else, so once the file is gone the patch
+            // name is genuinely gone. Guessing from the stem guesses wrong:
+            // `shapes-clav-3-2` is "Shapes Clav 3" with a dedupe suffix, not
+            // "Shapes Clav 2".
+            `<div class="lib-slot lib-slot-missing" data-slot="${i}" draggable="true" title="Missing file: ${esc(file)}">` +
+            `${num}<span class="slot-text">` +
+            '<span class="tm-label">Missing file:&nbsp;</span>' +
+            `${midTruncate(stemOf(file))}</span>` +
             `<span class="lib-badges"></span>` +
             `<span class="lib-origin"></span>` +
-            `<span class="patch-sound"><span class="sound-tag is-warn" title="Referenced file is missing">(missing)</span></span>` +
+            `<span class="patch-sound"></span>` +
             `<span class="slot-controls">${clearBtn(i)}${assignBtn(i)}</span></div>`
           );
         }
@@ -1165,15 +1342,19 @@
             `<div class="lib-slot lib-slot-patch selected" data-slot="${i}" data-file="${esc(entry.file)}" data-pi="${entry.patchIndex}">` +
             `${num}<input class="lib-rename-input" type="text" value="${esc(displayName(entry))}" spellcheck="false">` +
             `<span class="lib-badges"></span>` +
-            `<span class="lib-origin">${esc(originLine(entry))}</span>` +
+            `<span class="lib-origin" title="${esc(originLine(entry))}">${esc(originLine(entry))}</span>` +
             `<span class="patch-sound">${esc(entry.soundName)}${soundTag(entry)}</span>` +
             `<span class="slot-controls">${clearBtn(i)}${assignBtn(i)}</span></div>`
           );
         }
         return (
           `<div class="lib-slot lib-slot-patch${selected ? ' selected' : ''}${pulse(i)}" data-slot="${i}" data-file="${esc(entry.file)}" data-pi="${entry.patchIndex}" draggable="true">` +
-          `${num}<span class="patch-name">${esc(displayName(entry))}</span>` +
-          `<span class="lib-origin">${esc(originLine(entry))}</span>` +
+          `${num}<span class="patch-name" title="${esc(entry.name || displayName(entry))}">${esc(displayName(entry))}</span>` +
+          // THE META LINE TRUNCATES, SO IT CARRIES ITS OWN TEXT. "Bank 2 ·
+          // Preset 4 · 14 Nov" is exactly the kind of line a narrow pane cuts,
+          // and the part that gets cut — the date — is the part somebody is
+          // hovering to read.
+          `<span class="lib-origin" title="${esc(originLine(entry))}">${esc(originLine(entry))}</span>` +
           `<span class="patch-sound">${esc(entry.soundName)}${soundTag(entry)}</span>` +
           `<span class="slot-controls">${clearBtn(i)}${assignBtn(i)}</span></div>`
         );
@@ -1187,8 +1368,10 @@
       : '';
     return (
       overlay +
+      // THE ACTION LINE. The back button and the setlist's name moved up to
+      // the bar (detailHead), so what is left here is what you can DO to this
+      // setlist, on a line of its own.
       `<div class="lib-setlist-head">` +
-      `<button type="button" class="lib-back">‹ Setlists</button>` +
       // Also here, not only on the row you hovered to get in: this is the view
       // where you finish arranging a setlist, and it is the moment you want to
       // put it on the instrument.
@@ -1208,9 +1391,10 @@
       `<button type="button" class="setlist-send" data-setlist-send="${state.setlistIndex}" ` +
       `title="Load “${esc(setlist.name)}” onto a bank on the Seven">Send to Seven →</button>` +
       `</div>` +
-      // ITS OWN LINE. Setlist names are user-written and get long — "Long
-      // Winters Gig in Seattle" cannot share a row with the controls.
-      `<div class="lib-setlist-title">${esc(setlist.name)}</div>` +
+      // The name used to get a line of its own here, because a long
+      // user-written one could not share a row with three controls. It is in
+      // the bar now, beside the back button and with the controls on this
+      // line instead — so the reason holds and the line it needed is gone.
       rows
     );
   }
@@ -1226,6 +1410,20 @@
   // Anything that needs the list's markup calls this. A third copy would go
   // stale the same way.
   function renderList(data, state, sounds) {
+    // `state.searchHits` / `state.searchTotal` WERE CLEARED HERE and set by
+    // whichever list below did the narrowing, for the bar to read afterwards
+    // (29 Nov 2026). The bar stopped drawing a number in `d497105`, so for a
+    // fortnight they were written in three places and read by no code in
+    // `src/` at all — only by unit tests of the writing itself, which is a
+    // test pinning behaviour that happens to be there rather than behaviour
+    // somebody decided on.
+    //
+    // THE ORDERING THEY RELIED ON IS STILL TRUE AND IS WORTH KEEPING WRITTEN
+    // DOWN, because it is what made the old "reads a render behind" bug
+    // impossible and is the thing a reader of `docs/next-1.5.7.md` §9a is sent
+    // here to check: renderBody builds the LIST before the BAR, so anything
+    // the list records is available to the bar in the same pass. Nothing is
+    // evaluated as an argument to renderBody any more.
     if (state.tab === 'backups') {
       return state.backupRun == null
         ? renderBackupList(data, state)
@@ -1239,14 +1437,131 @@
     return renderAllPatches(data, state);
   }
 
+  // THE COUNT IS GONE from the bar (Daniel, 2026-11-15) — "9 patches" and the
+  // "3 of 12" that replaced it. Clutter: the list is its own count. The one
+  // job the number did that the list cannot is telling "nothing matched" apart
+  // from "nothing rendered", and that is now said in words by each list's own
+  // .lib-empty line. The parameter went with it rather than being left as an
+  // ignored argument: a signature that still accepts something it discards is
+  // the next person's wasted hour.
+  // THE TOP LINE INSIDE A DETAIL VIEW (Daniel, 2026-11-15).
+  //
+  // A list view's top line is the search. A single setlist or backup is not a
+  // list of things to search through, so that line carries where you are
+  // instead — "‹ Backups   14 November" — and the actions move to a line of
+  // their own below. That also ends the collision the centred title had with
+  // the Send button, which overlapped it by 6px at this pane width.
+  //
+  // BUILT HERE, not in the two list renderers, because the line it belongs on
+  // is this function's. The renderers keep their actions and nothing else, so
+  // there is one place that decides what the top line says.
+  function detailHead(data, state) {
+    if (state.tab === 'setlists' && state.setlistIndex != null) {
+      const sl = (data.setlists || [])[state.setlistIndex];
+      if (!sl) return null;
+      return { back: '‹ Setlists', attr: '', title: sl.name };
+    }
+    if (state.tab === 'backups' && state.backupRun != null) {
+      // BY RUN KEY, the same way renderBackupRun finds it: two runs can share
+      // a date and finding by date opens whichever came first.
+      const run = backupRuns(data).find((r) => r.key === state.backupRun);
+      if (!run) return null;
+      return {
+        back: '‹ Backups',
+        attr: ' data-backup-back',
+        title: fmtDateLong(run.date) + (run.partial ? ' · failed' : ''),
+      };
+    }
+    return null;
+  }
+
+  // A NEW BACKUP ROLLS IN — ported from JUNO-Xtra's arriveBackupRows, so the
+  // two apps read as one family (Daniel, 16 Nov 2026). The BEHAVIOUR is
+  // ported, not the file: no code crossed between the repos.
+  //
+  // A BRIGHTNESS FLARE, NOT A FADE UP FROM DIM. This app already uses opacity
+  // to mean "stale" on the Seven rows — a row the app has not heard from this
+  // session draws at .58 — and a new row fading up from dim would make the
+  // two treatments converge on one meaning. The flare goes ABOVE full
+  // brightness and settles back, which nothing else here does.
+  //
+  // WHICH ROWS. The list keeps a Set of the row identities it has already
+  // shown; anything not in it arrives. The Set starts EMPTY, so the first
+  // fill animates everything — which is the behaviour wanted, not an edge
+  // case to suppress.
+  //
+  // `data-backup` is the run key: the runId where there is one, the
+  // date-plus-flag fallback otherwise. Two runs on one day are two keys as of
+  // 16 Nov, which is what gives this anything to animate at all.
+  const ARRIVE_MS = 360;
+  const ARRIVE_STEP = 22;
+  // THE SHARED VOCABULARY (src/view-anim.js, 18 Nov 2026). Resolved both
+  // ways because this module is UMD: `npm test` requires it in plain Node,
+  // where there is no window and no script tag has run.
+  //
+  // A FALLBACK THAT DOES NOTHING, deliberately. If the module is missing,
+  // fadeIn is a no-op and reducedMotion answers true — both mean "no
+  // motion", which is the safe direction for decoration. A fallback that
+  // animated would hide the fact that the module had not loaded.
+  const ViewAnim = (typeof require === 'function' && typeof module === 'object'
+    ? require('./view-anim')
+    : (typeof window !== 'undefined' && window.SevenViewAnim))
+    || { fadeIn: () => false, reducedMotion: () => true };
+  const reducedMotion = () => ViewAnim.reducedMotion();
+
+  function arriveBackupRows(box) {
+    if (!box || typeof box.querySelectorAll !== 'function') return;
+    const rows = [...box.querySelectorAll('.lib-setlist[data-backup]')];
+    // NOT ON A TAB THAT HAS NO BACKUP ROWS. Leaving the Set alone means
+    // coming back to Backups does not re-animate everything, and going to
+    // Patches does not quietly forget what has been shown.
+    if (!rows.length) return;
+    const seen = box.seenBackupKeys || new Set();
+    if (!reducedMotion()) {
+      let i = 0;
+      for (const r of rows) {
+        const key = r.dataset.backup;
+        if (seen.has(key) || typeof r.animate !== 'function') continue;
+        const a = r.animate(
+          [
+            { opacity: 0, filter: 'brightness(1.7)' },
+            { opacity: 1, filter: 'brightness(1.35)', offset: 0.45 },
+            { opacity: 1, filter: 'brightness(1)' },
+          ],
+          {
+            duration: ARRIVE_MS, delay: i * ARRIVE_STEP, easing: 'ease-out',
+            // `backwards` so the row holds opacity 0 through its delay rather
+            // than appearing, waiting, then animating from visible.
+            fill: 'backwards',
+          }
+        );
+        // CANCELLED AFTER IT ENDS. A finished animation left on an element
+        // keeps its fill applied, so a row that later needs its own opacity —
+        // the stale fade, a selection — would be fighting a dead keyframe.
+        setTimeout(() => a.cancel(), ARRIVE_MS + i * ARRIVE_STEP + 200);
+        i += 1;
+      }
+    }
+    // RECORDED EVEN UNDER REDUCED MOTION, so turning it off later does not
+    // flare every row that was already on screen.
+    box.seenBackupKeys = new Set(rows.map((r) => r.dataset.backup));
+  }
+
   function renderBody(data, state, sounds) {
-    const tab = (id, label) =>
-      `<button type="button" class="seg-btn${state.tab === id ? ' active' : ''}" data-tab="${id}"><span class="seg-label">${label}</span></button>`;
+    // THE THREE TABS ARE LEVEL 1 NOW and are not rendered here any more. They
+    // were a segmented control inside the tray — Backups | Patches | Setlists
+    // — and the four-tab redesign of 14 Nov 2026 raised them to the top level
+    // beside the Seven, which is what app.js's #top-tabs draws. This component
+    // still owns WHICH of its three views is showing (state.tab); it no longer
+    // owns the control that chooses.
     const listHtml = renderList(data, state, sounds);
+    const head = detailHead(data, state);
     return (
-      `<div class="lib-bar">` +
-      `<div class="lib-seg">${tab('backups', 'Backups')}${tab('patches', 'Patches')}` +
-      `${tab('setlists', 'Setlists')}</div>` +
+      `<div class="lib-bar${head ? ' lib-bar-detail' : ''}">` +
+      (head
+        ? `<button type="button" class="lib-back"${head.attr}>${esc(head.back)}</button>` +
+          `<span class="lib-detail-title" title="${esc(head.title)}">${esc(head.title)}</span>`
+        : '') +
       // No "Sort by recency" control. It appeared once a list had been
       // dragged, as the way back — and it was a button in the bar earning its
       // place from a state most people never reach (Daniel, 2026-08-14).
@@ -1260,25 +1575,57 @@
       // At the RUN LIST there is nothing to search — a handful of dated runs,
       // picked by looking. Inside a run there are thirty-two records and the
       // box earns its place (Daniel, 2026-08-16).
-      (state.tab === 'backups' && state.backupRun == null
-        ? ''
-        : (state.searchOpen || state.search
-        ? `<input class="lib-search lib-autofocus" type="search" ` +
-          `placeholder="Search name or sound…" value="${esc(state.search)}">`
-        : '<button type="button" class="lib-search-open" data-search-open ' +
-          'aria-label="Search" title="Search">' +
-          '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" ' +
-          'stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
-          '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></button>')) +
-      // WHICH patches, on the tab that has more than one answer. The numbers
-      // ride on the segments: three surfaces filtered the same files three
-      // ways and the header count matched none of them, so the control that
-      // chooses is also where the totals reconcile (Daniel, 2026-08-14).
+      // NOT IN A SETLIST, where the top line is now the back button and the
+      // name: eight slots are read by looking, and nothing recorded ever
+      // argued for searching them (Daniel, 2026-11-15).
       //
-      // Emitted AFTER the search on purpose: it wraps to its own line, and
-      // anything after it wraps too — with the scope first, the magnifier was
-      // pushed onto a third row of its own (measured).
-
+      // INSIDE A BACKUP RUN IT STAYS, against the same instruction, and the
+      // deviation is deliberate: "there are thirty-two records and the box
+      // earns its place" is a decision Daniel took on 2026-08-16, and the
+      // search inside a run was fixed again on 2026-08-20 after typing there
+      // swapped the run for the Patches list. Removing it is a behaviour
+      // change rather than a layout one, so it is his to make — the magnifier
+      // sits at the right-hand end of the new line until he says otherwise.
+      // ALWAYS OPEN, NO DISCLOSURE (Daniel, 2026-11-15). Searching is one
+      // keystroke now, not a click and then a keystroke. The magnifier is
+      // part of the field rather than a button in front of it.
+      //
+      // NARROW, AND IT DOES NOT FLEX. A field that fills the row reads as the
+      // row's subject; this one is a tool at the end of it.
+      //
+      // NO lib-autofocus. That class exists for a field that has just been
+      // summoned — a rename box, the picker's search — and a permanently
+      // present field wearing it would seize the caret on every render.
+      // Focus is restored after a render only if it was already there; see
+      // render().
+      ((state.tab === 'backups' && state.backupRun == null)
+      || (state.tab === 'setlists' && state.setlistIndex != null)
+        ? ''
+        : '<span class="lib-search-wrap">' +
+          '<svg class="lib-search-mag" viewBox="0 0 16 16" width="13" height="13" ' +
+          'aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+          'stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/>' +
+          '<path d="M10.5 10.5L14 14"/></svg>' +
+          `<input class="lib-search" type="search" placeholder="Search" ` +
+          `aria-label="Search this list" value="${esc(state.search)}"></span>`) +
+      // THE COUNT IS GONE, both "9 patches" and the bare "3 of 12". Daniel:
+      // clutter — the list is its own count. What the number was genuinely
+      // for, telling "nothing matched" apart from "nothing rendered", is now
+      // the list's own empty state, which says it in words.
+      //
+      // OPEN LIBRARY FOLDER, as an icon at the right end of this line rather
+      // than a text link in the foot. Icon-only, so it carries both an
+      // aria-label and a title: it is the one control here with no visible
+      // word. Rendered by this component — app.js reaches it by delegation
+      // (data-reveal), because anything bound directly would be destroyed by
+      // the next render.
+      (head ? '' : '<button type="button" id="library-reveal" class="lib-folder" '
+        + 'data-reveal aria-label="Open library folder" '
+        + 'title="Open the library folder in Finder">'
+        + '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" '
+        + 'stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" '
+        + 'stroke-linecap="round"><path d="M1.8 12.6V3.6a.8.8 0 0 1 .8-.8h3.3l1.5 1.7h5.8a.8.8 0 0 1 .8.8v7.3a.8.8 0 0 1-.8.8H2.6a.8.8 0 0 1-.8-.8Z"/>'
+        + '<path d="M1.8 6.1h12.4"/></svg></button>') +
       `</div>` +
       // ONE LINE, ONCE, FOR THE WHOLE REGION — never a marker per row.
       //
@@ -1291,9 +1638,18 @@
       // OUTSIDE .lib-list on purpose: inside it, the line scrolls away and the
       // rows it explains outlive it (Daniel asked whether the header survives
       // scrolling, 2026-08-21).
-      (data.soundsKnown === false && data.patches && data.patches.length
-        ? '<p class="lib-unknown-sounds">Connect your Seven to see which sounds are installed</p>'
-        : '') +
+      // REMOVED 17 Nov 2026 (Daniel). The status bar already says whether the
+      // Seven is connected; this said it again, at more length, permanently,
+      // on all three tabs — and it was a band of its own, so the first row sat
+      // lower whenever it showed.
+      //
+      // THE ACCEPTED COST, STATED SO NOBODY RE-ADDS IT: with nothing
+      // connected, no row can carry a "not installed" warning, and their
+      // absence is therefore UNKNOWN rather than good news. This line was the
+      // only thing saying so. The rule it came from is unchanged and still
+      // matters — offline the app claims nothing about any instrument
+      // (CLAUDE.md, "a claim about hardware needs hardware") — what went is
+      // the sentence, not the silence it explained.
       `<div class="lib-list">${listHtml}</div>`
     );
   }
@@ -1314,7 +1670,8 @@
       search: '',
       setlistIndex: null,
       backupRun: null,    // which RUN is open, by its key — not its date
-      searchOpen: false,  // the magnifier has been clicked
+      // `searchOpen` is gone with the disclosure button: the field is always
+      // on screen, so there is no open/closed to remember.
       selected: null,
       renaming: null,
       renamingSetlist: null,
@@ -1335,7 +1692,7 @@
     //
     // Every way INTO or OUT OF a detail view calls this. Typing is a thing you
     // do to a list; going somewhere else ends it.
-    const clearSearch = () => { state.search = ''; state.searchOpen = false; };
+    const clearSearch = () => { state.search = ''; };
 
     let data = { patches: [], setlists: [] };
 
@@ -1359,31 +1716,70 @@
     const fadePicker = window.SevenScrollFade.watchWithin(el, '.pick-body');
     const updateFade = () => { fadeList(); fadePicker(); };
 
-    // How many rows the current tab is showing, in its own units: patches on
-    // Patches, runs on Backups, setlists on Setlists.
-    function visibleCount() {
-      if (state.tab === 'patches') {
-        return data.patches.filter((e) => inList(e) && matches(e, state.search)).length;
-      }
-      if (state.tab === 'backups') return backupRuns(data).length;
-      return data.setlists.filter((s2) => !BACKUP_NAME.test(s2.name)).length;
-    }
-
+    // `visibleCount()` STOOD HERE and is gone (29 Nov 2026). It answered "how
+    // many rows is this tab showing", in each tab's own units, for the count
+    // in the library header — and its only caller was the `on.counts` line in
+    // render(), which went at the same time. The comment that used to sit
+    // below it ("SINGULAR WHEN THERE IS ONE", "ONLY WHILE A SEARCH IS
+    // NARROWING SOMETHING") described that count's wording and was already
+    // orphaned, mid-sentence, by `d497105`.
     function render() {
       const viewKey = `${state.tab}:${state.setlistIndex}:${state.backupRun}`;
       const prevList = el.querySelector('.lib-list');
       const keepScroll = prevList && lastViewKey === viewKey ? prevList.scrollTop : null;
+      // THE SEARCH FIELD IS ALWAYS ON SCREEN NOW, so a full render can destroy
+      // the node the player is typing in. Typing itself does not come through
+      // here — the input listener repaints .lib-list alone, for exactly this
+      // reason — but a render triggered by something else (a file landing, a
+      // rename finishing) can, and losing the caret mid-word is the kind of
+      // thing that gets blamed on the keyboard.
+      // `typeof document` because this module is UMD and `npm test` requires
+      // it in plain Node, where there is no document and `el` is a stand-in
+      // with none of this on it. The renderer half cannot be unit-tested; the
+      // pure half must not be made unreachable by reaching for a global.
+      const live = typeof document !== 'undefined' && document.activeElement;
+      const hadFocus = !!live && typeof el.contains === 'function'
+        && el.contains(live) && live.classList.contains('lib-search');
+      const caret = hadFocus ? live.selectionStart : null;
       el.innerHTML = renderBody(data, state, on.sounds);
+      if (hadFocus) {
+        const box = el.querySelector('.lib-search');
+        if (box) {
+          box.focus();
+          if (caret != null) box.setSelectionRange(caret, caret);
+        }
+      }
       if (keepScroll != null) {
         const list = el.querySelector('.lib-list');
         if (list) list.scrollTop = keepScroll;
       }
+      // THE LIST FADES WHEN THE VIEW BEHIND IT CHANGED, not on every render
+      // (18 Nov 2026). `viewKey` already distinguishes the two: a rename, a
+      // file landing, a search repaint all keep the same key and must not
+      // flash the list; opening a backup run, going back out of one, or
+      // opening a setlist change it.
+      //
+      // THE BAR IS THE SHARED STRIP for these moves — it carries the back
+      // button you arrive at — so only .lib-list below it fades, which is
+      // Xtra's rule applied to this component.
+      //
+      // lastViewKey IS READ BEFORE IT IS WRITTEN, which is the whole reason
+      // this sits here and not three lines later.
+      const viewChanged = lastViewKey !== null && lastViewKey !== viewKey;
       lastViewKey = viewKey;
+      if (viewChanged && typeof el.querySelector === 'function') {
+        ViewAnim.fadeIn(el.querySelector('.lib-list'));
+      }
+      arriveBackupRows(el);
       updateFade();
-      // What is on screen, for the header above it. The count used to be the
-      // FOLDER total on every tab, so "36 patch files" sat over a list of one
-      // (Daniel, 2026-08-14).
-      if (on.counts) on.counts(visibleCount(), data.patches.filter((e) => !e.invalid).length);
+      // NO `on.counts` HERE ANY MORE (29 Nov 2026). It reported two numbers to
+      // a header that stopped existing in `974d949` and a bar number that went
+      // in `d497105`, so by the time it was removed it had had no consumer for
+      // a fortnight — the zero-consumer shape this file's own history already
+      // names once (the Notes strip). The count is not coming back: a number
+      // beside a list of a few dozen says what the list says, and `.lib-empty`
+      // covers the empty case in words. `visibleCount()` went with it, having
+      // had exactly this one caller.
       // WHAT IS NOW ON SCREEN CHANGED. The detail panel dims when the patch it
       // describes is not in the list, and the list is what just moved — a tab,
       // a run opened, a setlist. Announced here rather than by each of this
@@ -1446,8 +1842,13 @@
       // the results themselves (Daniel, 2026-08-20). The picker is exempt —
       // it has its own search and its own state, and it is answered below.
       let searchEnded = false;
+      // `.lib-search-wrap` rather than `.lib-search`: the field has a border
+      // and a magnifier around it now, and a click on the glyph or the padding
+      // is a click on the search box as far as anyone pressing it is
+      // concerned. The magnifier that used to OPEN the box is gone with the
+      // disclosure — the field is always there.
       if (state.search && state.picking == null
-        && !e.target.closest('.lib-search, [data-search-open], .lib-row')) {
+        && !e.target.closest('.lib-search-wrap, .lib-row')) {
         clearSearch();
         searchEnded = true;
         // Cleared BEFORE the branches run, so whatever this click does, it
@@ -1564,15 +1965,9 @@
         return;
       }
 
-      const seg = e.target.closest('.seg-btn');
-      if (seg) {
-        state.tab = seg.dataset.tab;
-        state.setlistIndex = null;
-        state.backupRun = null;
-        if (state.tab === 'backups') { state.search = ''; state.searchOpen = false; }
-        render();
-        return;
-      }
+      // THE SEGMENTED CONTROL IS GONE from inside this component: those three
+      // tabs are level 1 now and app.js owns the control. What it did on a tab
+      // change is not gone — it moved into setTab below, which app.js calls.
       // No .pick-cancel exclusion needed any more: while the picker is up it
       // answers every click above and never reaches here.
       if (e.target.closest('.lib-back')) {
@@ -1582,11 +1977,6 @@
         state.backupBank = 0;
         state.lastCleared = null;
         state.picking = null;
-        render();
-        return;
-      }
-      if (e.target.closest('[data-search-open]')) {
-        state.searchOpen = true;
         render();
         return;
       }
@@ -1800,15 +2190,12 @@
     });
     el.addEventListener('dragenter', (e) => {
       if (!e.dataTransfer.types.includes('text/seven-file')) return;
-      // Spring-loading: hovering the Setlists tab opens it; hovering a
-      // setlist row opens its slots.
-      const seg = e.target.closest('.seg-btn[data-tab="setlists"]');
-      if (seg && state.tab !== 'setlists') {
-        state.tab = 'setlists';
-        state.setlistIndex = null;
-        render();
-        return;
-      }
+      // SPRING-LOADING THE SETLISTS TAB moved OUT with the tab. The tab is in
+      // app.js's #top-tabs now, so a dragenter over it never reaches this
+      // listener — app.js springs it there instead, calling setTab, so the
+      // behaviour is unchanged and lives beside the control that owns it.
+      // Hovering a setlist ROW to open its slots is still here, because that
+      // row is still in here.
     });
     // Where a reorder drop would land: above the row under the pointer, or
     // below it. Half the row each, so the whole list is a target and there is
@@ -2064,6 +2451,12 @@
       },
       beginSetlistRename(index) {
         state.tab = 'setlists';
+        // SAY SO OUTWARD. The tab control is outside this component now, so a
+        // view changed from in here leaves the strip pointing at the view you
+        // are no longer looking at — two places claiming different answers to
+        // "where am I", which is the thing the four-tab layout exists to make
+        // unambiguous.
+        if (on.tabChanged) on.tabChanged(state.tab);
         state.renamingSetlist = index;
         render();
       },
@@ -2077,6 +2470,8 @@
           state.tab = tab;
           state.setlistIndex = null;
           state.backupRun = null;
+          // The strip outside follows — see beginSetlistRename.
+          if (on.tabChanged) on.tabChanged(state.tab);
         }
         // AND a scope that can show it. Landing on the Patches tab is not
         // enough now that the tab filters: saving a patch while the list was
@@ -2091,6 +2486,31 @@
         state.selected = `${file} ${patchIndex || 0}`;
         render();
       },
+      // WHICH OF THE THREE VIEWS TO SHOW, told from outside.
+      //
+      // This is what the segmented control inside this component used to do on
+      // a click, moved intact: a tab change clears the drill-downs (a setlist's
+      // slots, an opened backup run), because they belong to the view you are
+      // leaving — and Backups additionally clears the search, which has nothing
+      // to search there (a handful of dated runs, picked by looking).
+      //
+      // Idempotent: app.js calls it on every tab selection including the one
+      // already showing, and re-rendering the same view would throw away a
+      // search in progress.
+      // Answers whether it actually RENDERED. app.js needs to know: a render
+      // here ends in on.rendered, which repaints the detail panel's
+      // out-of-reach cue — and that cue only animates on the pass that ENTERS
+      // the state, so a second pass in the same tab change silently kills it.
+      setTab(tab) {
+        if (!tab || tab === state.tab) return false;
+        state.tab = tab;
+        state.setlistIndex = null;
+        state.backupRun = null;
+        if (tab === 'backups') state.search = '';
+        render();
+        return true;
+      },
+      tab: () => state.tab,
       // `slot` is the setlist position when the selection is a slot. Passing
       // it is what keeps two slots holding one file from both lighting up.
       select(entry, opts = {}) {

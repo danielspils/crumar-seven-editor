@@ -633,10 +633,45 @@ The July 2021 manual documents v1.22. On v1.37:
    `0` for the rest. `flag=1` = fixed CC, `flag=0` = user-assignable. The manual's fixed-CC
    table lists exactly the same 22 parameters, so observation and manufacturer documentation
    agree. See the `0x15` spec table above; per-parameter values in schema.
-2. ~~`pdl_exp` CC values~~ **RESOLVED.** `pdl_exp` params have `flag=0` (user-assignable) while
-   holding live CC assignments (`exp_fn`=1, `exp_mn`=0, `exp_mx`=1). That is an assignable slot
-   with a current assignment, not an inconsistency — no contradiction with the `-1` seen on
-   unassigned params. `ccUnverified` dropped from these three in the schema.
+2. ~~`pdl_exp` CC values~~ **RE-RESOLVED 2026-11-15, AND THE EARLIER ANSWER WAS WRONG.**
+
+   The earlier entry read: "`pdl_exp` params have `flag=0` (user-assignable) while holding
+   live CC assignments (`exp_fn`=1, `exp_mn`=0, `exp_mx`=1). That is an assignable slot with
+   a current assignment, not an inconsistency." Reasonable when written; it does not survive
+   counting.
+
+   **The `cc` field is MEANINGLESS for ids 107-109.** Four independent tells, none needing
+   hardware:
+
+   1. **`-1` is the sentinel everywhere else.** 85 of the 88 `flag=0` parameters report
+      `cc: -1`. These three are the only exceptions in the table. If `-1` meant "assignable
+      but unassigned", then 85 assignable parameters are unassigned and exactly three carry
+      assignments — two of them the SAME CC. That is the sentence the old answer needed to
+      be true and it is not.
+   2. **`flag=1` is exactly 22 parameters, and they are exactly the manual's 22 fixed CCs**
+      (§10.4). All three of these are `flag=0`. So **`flag` is what marks a real CC, and `cc`
+      is only meaningful when `flag=1`** — which is the actual finding here, and it was not
+      known before.
+   3. **0 and 1 are Bank Select MSB and Modulation Wheel**, implausible as factory
+      assignments for a pedal's function and range.
+   4. **The manual lists the expression pedal as ABSENT from the CC map**, and says anything
+      not in the map is unassigned by default (`docs/MANUAL.md` §10.4).
+
+   **Consequence for the app, not yet acted on.** `src/main.js` builds `ccMap` from
+   `p.cc >= 0`, so these three are in it, and `map[p.cc] = p.key` makes CC 1 resolve to
+   `exp_mx` (the later id overwrites `exp_fn`). An incoming **CC 1 from any mod wheel**, or
+   **CC 0 Bank Select** from anything sharing the port, is therefore treated as a panel move
+   and triggers a SysEx read-back of a pedal parameter. Nothing is corrupted — the read
+   returns the true value — but it is a wrong mapping firing real traffic on unrelated
+   messages. **Build the map from `p.flag === 1` instead.** Reported, not changed.
+
+   Full comparison in `docs/SCHEMA-VS-MANUAL.md`. `tools/probe.js` open item 4 covers the
+   same question and closes with this.
+
+   **Why this is recorded as a correction rather than edited away:** a wrong conclusion
+   marked RESOLVED is worse than an open question, because it stops the next person looking
+   (CLAUDE.md, "A WRONG CONCLUSION RECORDED AS SETTLED"). The old text is quoted above so
+   that anyone who read it can tell they were misled and by what.
 3. ~~`0x46` (set sound) unobserved~~ **CLOSED (2026-08-09).** Captured from the editor's
    SELECT PIANO page for modeled and sampled sounds — see the set-sound section above.
    **Every named opcode has now been observed on the wire.** ~~`0x70`/`0x72` unobserved~~ **OBSERVED
@@ -670,33 +705,50 @@ The July 2021 manual documents v1.22. On v1.37:
    recall land before starting a run; anything else driving the buffer during a
    backup (the manufacturer's editor, a second copy of this app) would corrupt
    a record the same way, and nothing on the wire would say so.
-5b. **`dly_mf` / `dly_ml` accept writes but were reported to change nothing
-   audible (2026-08-12).** With FX2 in Delay mode, the owner adjusted Max
-   Feedback (id 86) and Max Level (id 87) and heard no change. A direct check
-   ruled the app out: each was read, written to 100, echoed 100 and read back
-   100 on a fresh `0x22`, then restored — the instrument takes and holds the
-   value. `dly_sp` (Stereo Spread, id 88) in the same group behaves the same on
-   the wire and IS audible. So the two are conditional on something not yet
-   identified. Candidates worth a session, none of them evidence yet: another
-   parameter gating them, a mod/expression assignment they cap rather than set
-   (the "Max" in both names), or a firmware quirk. Do not label them inert in
-   the UI until the condition is demonstrated — the app currently shows them as
-   ordinary controls, which is what the device reports them to be.
+5b. **`dly_mf` / `dly_ml` take, echo and hold values and have not been heard
+   to do anything — STILL OPEN, AND LESS ESTABLISHED THAN IT LOOKED. THE
+   RECORD MOVED TO `docs/DEVICE.md` on 18 Nov 2026** — see "FIVE SAMPLE-PLAYER
+   PARAMETERS TAKE, ECHO AND HOLD", subsection "THE TWO FX2 DELAY MAXIMA".
 
-   **Re-checked 2026-08-12, second run.** Same result on a different patch and
-   different starting values: `dly_mf` read 113, was written to 20, echoed 20,
-   read back 20 on a fresh `0x22`, and restored. `dly_ml` read 127, same round
-   trip. FX2 was on and in Delay mode at the time (`fx2_sw` 1, `fx2_md` 3,
-   `fx2_dp` 47, `fx2_sp` 72). The write path is not in question.
+   **It belongs there because what is unexplained is a fact about the
+   INSTRUMENT, not about the wire format.** The wire behaviour is the one part
+   that was never in doubt: both are read, written, echoed and read back
+   correctly, twice, on different patches and different starting values.
 
-   The run also turned up a **display discrepancy worth chasing separately**:
-   the app's panel showed Speed, Max Feedback and Max Level all as 0 while the
-   instrument reported 72, 113 and 127. Depth and Stereo Spread matched
-   exactly, so it is not the whole section. If the panel is showing 0 for a
-   parameter the device holds at 113, "adjusting it does nothing" has a second
-   possible cause that has nothing to do with the delay: dragging from a value
-   that was never there. Establish which panel state produced that before
-   attributing any of it to the instrument.
+   **THESE TWO ARE NOT IN THE SAME CATEGORY AS THE FIVE, and this entry said
+   they were for about an hour on 18 Nov 2026.** Five sample-player parameters
+   — `rom_p03` Filter, `rom_p04` Velocity, `rom_p05` Piano Harp, `rom_p08`
+   Rel. Smp. Level, `rom_p09` Ped. Smp. Level — were found that day to be
+   inaudible on two sample sets with `rom_p00` Level as a control behaving
+   identically, and these two were filed beside them. **Daniel stopped it:**
+
+   > "They are CEILINGS, not amounts. They cap how far DEPTH can push feedback
+   > and level. With DEPTH low, moving a ceiling changes nothing — which is
+   > exactly the observation we have. The test that produced 'no change' may
+   > never have exercised them."
+
+   **The manual says so** (§20.5, quoted in `docs/MANUAL.md` and in the
+   DEVICE.md entry), and the 15 Nov session had Max Level at **0** and Depth
+   at **34** — which is what the ceiling model predicts, not a contradiction
+   of it. So the state is **unknown, not dead**, and `dly_mf`/`dly_ml` **stay
+   visible and working** while the five are hidden.
+
+   **THE EXPERIMENT THAT WOULD SETTLE IT is written out in DEVICE.md** and has
+   never been run: both maxima at 127, sweep DEPTH 0 → 127 and listen for the
+   repeats running away; then both at 20 and sweep again. Tamer the second
+   time means they work.
+
+   **WHAT STAYS HERE is the one question that is genuinely about the wire**,
+   below: whether the instrument emits anything at all when a `cc: -1`
+   parameter is moved on its own front panel.
+
+   Scope, from the code rather than guessed: 25 of 110 parameters carry a CC
+   and ARE followed (`audition.js onPanelCc` reads the value back); the other
+   85, `dly_mf` and `dly_ml` among them, carry `cc: -1`, have no entry in the
+   map, and cannot be followed at all. **Whether the instrument emits anything
+   when a `cc: -1` parameter is moved on its own front panel is still
+   unknown** — one session with `tools/listen.js` and a hand on Max Feedback
+   would settle it, and if something does arrive the fix gets much cheaper.
 6. The `0x45` recall frame's second byte: single ASCII char equal to the first decimal
    digit of the sound ID in all 23 captured frames — rendering quirk or something else?
    Also unexplained: the doubled `B0 01` pair closing every recall burst.

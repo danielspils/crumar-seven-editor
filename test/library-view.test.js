@@ -214,9 +214,13 @@ test('each run row opens ITS run, not the first one sharing its date', () => {
   assert.deepStrictEqual(keys, ['2026-08-16', '2026-08-16|partial'],
     'two rows, two keys — a date alone could not tell them apart');
 
+  // The run's date moved from the action line to the bar's own title
+  // (.lib-detail-title) on 2026-11-15. WHAT THIS PINS IS UNCHANGED — that a
+  // row opens ITS run and not another sharing its date — and the date is
+  // still the only thing on screen that says which one opened.
   const header = (key) => {
     const html = SevenLibraryView.renderBody(data, { tab: 'backups', backupRun: key, search: '' });
-    return /lib-setlist-name">([^<]*)</.exec(html)[1];
+    return /lib-detail-title"[^>]*>([^<]*)</.exec(html)[1];
   };
   assert.strictEqual(header('2026-08-16|partial'), '16 August · failed');
   assert.strictEqual(header('2026-08-16'), '16 August', 'the clean run opens as itself');
@@ -280,7 +284,11 @@ test('captured records are not in Patches at all', () => {
   ];
   const html = SevenLibraryView.renderBody({ patches, setlists: [], files: 3 },
     { tab: 'patches', search: '' });
-  const names = [...html.matchAll(/class="patch-name">([^<]+)</g)].map((m) => m[1]);
+  // [^>]* so the match survives attributes on the cell. The name carries a
+  // title= with its full text now (it is the one cell that truncates), and
+  // a regex pinned to the exact tag turned that into two red tests about
+  // something else entirely.
+  const names = [...html.matchAll(/class="patch-name"[^>]*>([^<]+)</g)].map((m) => m[1]);
   assert.deepStrictEqual(names, ['Kitchen Dishes Delay']);
   assert.ok(!/badge-factory/.test(html), 'and no factory badge — those records are elsewhere');
 });
@@ -300,7 +308,11 @@ test('your patches sort by what changed most recently', () => {
   ];
   const html = SevenLibraryView.renderBody({ patches, setlists: [], files: 2 },
     { tab: 'patches', search: '' });
-  const names = [...html.matchAll(/class="patch-name">([^<]+)</g)].map((m) => m[1]);
+  // [^>]* so the match survives attributes on the cell. The name carries a
+  // title= with its full text now (it is the one cell that truncates), and
+  // a regex pinned to the exact tag turned that into two red tests about
+  // something else entirely.
+  const names = [...html.matchAll(/class="patch-name"[^>]*>([^<]+)</g)].map((m) => m[1]);
   assert.deepStrictEqual(names, ['Newer', 'Older']);
 });
 
@@ -332,7 +344,9 @@ const runData = () => {
 test('a record inside a backup offers no row actions at all', () => {
   // It used to offer "Duplicate to edit" — removed 2026-08-21, when editing a
   // backup stopped needing a copy first: the view follows the instrument, and
-  // drift offers "Save as new patch" straight from the bar. A record is
+  // drift offers a save straight from the bar. (That bar button read "Save as
+  // new patch" until 29 Nov 2026 and reads "Save patch" in every view now —
+  // the destination is named by the dialog, not the label.) A record is
   // read-only and its row now says that by having nothing on it.
   const html = SevenLibraryView.renderBody(runData(),
     { tab: 'backups', backupRun: '2026-08-16', search: '' });
@@ -396,4 +410,143 @@ test('a patch whose sound this instrument lacks is flagged in the flat list', ()
     { patches: [{ ...entry, missing: false }], setlists: [] }, { tab: 'patches', search: '' }, []
   );
   assert.doesNotMatch(fine, /Not installed/);
+});
+
+// ---- RULE 1: EVERY NAME FORMAT EVER WRITTEN MUST KEEP MATCHING -----------
+//
+// The Backups tab is built ENTIRELY from setlists whose names match
+// BACKUP_NAME, so a format that stops matching does not render wrong — it
+// DISAPPEARS, taking a real backup record out of the UI while leaving it on
+// disk. Adding the time to the name on 16 Nov 2026 widened that regex, and
+// this is what says the widening did not drop anything.
+//
+// Four formats are on disk across the project's life, and the fifth is new.
+const { backupRuns: runsOf } = require('../src/library-view.js');
+
+test('every backup name format ever written is still recognised', () => {
+  const names = [
+    'Bank 1 setlist (2026-08-09)',                  // the original
+    'Bank 2 setlist (2026-08-09, partial)',         // before 2026-08-16
+    'Bank 3 setlist (2026-08-12, failed)',          // after it
+    'Bank 4 setlist (2026-11-16 15:42)',            // from 16 Nov, per run
+    'Bank 1 setlist (2026-11-16 15:42, failed)',
+  ];
+  const runs = runsOf({ setlists: names.map((name) => ({ name, slots: [] })) });
+  const seen = runs.flatMap((r) => r.banks.map((b) => b.name));
+  for (const n of names) {
+    assert.ok(seen.includes(n), `"${n}" is still recognised as a backup setlist`);
+  }
+});
+
+test('a name that is not a backup is still left alone', () => {
+  // The same regex decides which setlists are the PLAYER's. Widening it to
+  // accept a time must not start swallowing hand-made setlists.
+  const runs = runsOf({
+    setlists: [
+      { name: 'Friday set', slots: [] },
+      { name: 'Bank 5 setlist (2026-08-09)', slots: [] },      // no bank 5
+      { name: 'Bank 1 setlist (2026-8-9)', slots: [] },        // not ISO
+      { name: 'Bank 1 setlist (2026-11-16 1542)', slots: [] }, // no colon
+    ],
+  });
+  assert.strictEqual(runs.length, 0,
+    `none of those are backup runs, got ${JSON.stringify(runs.map((r) => r.key))}`);
+});
+
+test('two runs on one day are two runs, by time as well as by runId', () => {
+  // With a runId they separate on that. WITHOUT one — a hand-edited file, or
+  // anything predating runId that someone retimed — the date fallback now
+  // carries the minute, so they still do not merge.
+  const runs = runsOf({
+    setlists: [
+      { name: 'Bank 1 setlist (2026-11-16 09:05)', slots: [] },
+      { name: 'Bank 1 setlist (2026-11-16 15:42)', slots: [] },
+    ],
+  });
+  assert.strictEqual(runs.length, 2, 'two separate runs');
+});
+
+test('and two undated-format setlists from one day still merge, as they always did', () => {
+  // NOT BACKFILLED. A library written before 16 Nov has no time in its names
+  // and no runId, and those four setlists are ONE run — merging them is the
+  // correct, unchanged behaviour, not a regression introduced by the widening.
+  const runs = runsOf({
+    setlists: [
+      { name: 'Bank 1 setlist (2026-08-09)', slots: [] },
+      { name: 'Bank 2 setlist (2026-08-09)', slots: [] },
+      { name: 'Bank 3 setlist (2026-08-09)', slots: [] },
+      { name: 'Bank 4 setlist (2026-08-09)', slots: [] },
+    ],
+  });
+  assert.strictEqual(runs.length, 1, 'one run of four banks');
+  assert.strictEqual(runs[0].banks.length, 4);
+});
+
+// ---- A GENERATED BACKUP NAME IS DECIDED STRUCTURALLY, NOT BY PARSING -----
+//
+// displayName stripped `^Bank \d+ Preset \d+ — ` with a regex, which cannot
+// tell a name the APP generated from one a PLAYER chose. The generated form
+// is rebuilt from the record's own origin and sound, and stripped only on an
+// exact match.
+const { displayName: dn } = require('../src/library-view.js');
+
+test('a generated backup name shows its SOUND, not its slot', () => {
+  // "Bank 3 Preset 8 — Venice Upright U1 Felt" truncates to the half the row
+  // can already tell you. The slot is on the row in other form; the sound is
+  // not.
+  assert.strictEqual(dn({
+    name: 'Bank 3 Preset 8 — Venice Upright U1 Felt',
+    soundName: 'Venice Upright U1 Felt',
+    origin: { kind: 'backup', bank: 3, preset: 8 },
+  }), 'Venice Upright U1 Felt');
+});
+
+test('A USER PATCH THAT LOOKS LIKE ONE IS LEFT ALONE', () => {
+  // The case the regex got wrong, and the reason this is structural. All of
+  // these begin with the generated shape and none of them IS one.
+  const samePrefixDifferentSound = {
+    name: 'Bank 3 Preset 5 — my live rig',
+    soundName: 'Tine Piano',
+    origin: { kind: 'backup', bank: 3, preset: 5 },
+  };
+  assert.strictEqual(dn(samePrefixDifferentSound), 'Bank 3 Preset 5 — my live rig',
+    'the sound does not match, so the name is the player\'s');
+
+  const wrongSlot = {
+    name: 'Bank 1 Preset 1 — Tine Piano',
+    soundName: 'Tine Piano',
+    origin: { kind: 'backup', bank: 3, preset: 5 },
+  };
+  assert.strictEqual(dn(wrongSlot), 'Bank 1 Preset 1 — Tine Piano',
+    'the slot does not match its own origin, so it was not generated for it');
+
+  const notABackup = {
+    name: 'Bank 2 Preset 4 — Reed Piano',
+    soundName: 'Reed Piano',
+    origin: { kind: 'user', bank: 2, preset: 4 },
+  };
+  assert.strictEqual(dn(notABackup), 'Bank 2 Preset 4 — Reed Piano',
+    'not a backup record, so nothing was generated');
+
+  const noOrigin = { name: 'Bank 2 Preset 4 — Reed Piano', soundName: 'Reed Piano' };
+  assert.strictEqual(dn(noOrigin), 'Bank 2 Preset 4 — Reed Piano',
+    'no origin to rebuild from, so nothing may be assumed');
+});
+
+test('a BORROWED name survives untouched', () => {
+  // The one case where the stored name is the meaningful one: the run found a
+  // library patch holding these values and took its name. It is not the
+  // generated form, so it is not stripped.
+  assert.strictEqual(dn({
+    name: 'Daniel\'s Rhodes',
+    soundName: 'Tine Piano',
+    nameFrom: 'daniels-rhodes.sevenlib.json',
+    origin: { kind: 'backup', bank: 3, preset: 1 },
+  }), 'Daniel\'s Rhodes');
+});
+
+test('an ordinary patch name is returned as it is', () => {
+  assert.strictEqual(dn({ name: 'Shapes Clav 2', soundName: 'Clavi Piano' }), 'Shapes Clav 2');
+  assert.strictEqual(dn({}), '');
+  assert.strictEqual(dn({ name: null }), '');
 });

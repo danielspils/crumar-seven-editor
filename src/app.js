@@ -136,6 +136,41 @@
     return seen ? seen.soundName : null;
   };
 
+  // AFTER AN OVERWRITE WAS ASKED FOR, THE APP NO LONGER KNOWS THIS SLOT.
+  //
+  // The app knows the attempt happened because it STARTED it: Save patch,
+  // "Overwrite Bank 2 · Preset 5", and a hold screen naming that slot. What it
+  // cannot know is whether the three-second hold followed — there is no store
+  // opcode and no acknowledgement, which is the whole reason the Discarding
+  // Edits dialog has to say "this app can't tell if you have".
+  //
+  // Neither confident answer is available, and both are wrong in a way that
+  // reads as certainty:
+  //
+  //   - recording the values that were sent CLAIMS A STORE HAPPENED
+  //   - leaving it marked live CLAIMS THE OLD VALUES ARE CURRENT, and the row
+  //     goes on drawing them at full strength with the backup's name on it
+  //
+  // "I no longer know what is in this slot" is the only honest state, and the
+  // freshness work of 16 Nov already draws it: forget the reading, the row
+  // falls back to faded, and selecting it reads it fresh for free.
+  //
+  // 0-BASED, like every other key in verifiedSlots. The hold screen's slot is
+  // 1-based, and the conversion happens at the seam that hands it over — see
+  // the `forgetSlot` dep below, and CLAUDE.md's "Two coordinate conventions,
+  // one seam apart".
+  const forgetSlot = (bank, preset) => {
+    if (!verifiedSlots.delete(`${bank}:${preset}`)) return;
+    // NOTHING ELSE REDRAWS ON THIS PATH. With the tick box cleared the save
+    // flow answers 'stay' and writes nothing, so there is no refreshLibrary
+    // behind this — the row would keep its old look until something unrelated
+    // happened to re-render. The rows carry the fade and the line above them
+    // counts what is verified; renderDetail is deliberately not called, since
+    // a dialog is on screen and the detail pane says nothing about freshness.
+    renderList();
+    updateFreshLine();
+  };
+
   function rebuildBanks(entries) {
     banks = emptyBanks();
     banksAsOf = null;
@@ -214,7 +249,7 @@
   // moment of entering the view: true, and three seconds later gone, said
   // while nobody was saving anything. It matters at one moment only — a save,
   // where the button may have sat outlined through a panel move — so the save
-  // modal reads this and says it there (out/save-what-you-hear.md §5b, "say so
+  // modal reads this and says it there (docs/save-what-you-hear.md §5b, "say so
   // once in the save modal and carry on"). Never fatal, in either place.
   let ccFailed = false;
 
@@ -247,6 +282,89 @@
   // Where the sound carousel is parked. null = follow the patch; a number
   // means the user has paged away from it and is browsing.
   let carouselAt = null;
+
+  // WHERE THE EXPRESSION PEDAL IS, 0..127, or null if it has not moved this
+  // session. NULL IS NOT ZERO: a pedal that has said nothing is in a position
+  // the app does not know, and drawing it at the heel would be a claim rather
+  // than a reading. The mark appears the first time CC 11 arrives.
+  const PEDAL_CC = 11;
+  let pedalPos = null;
+
+  // Moves both marks without re-rendering — the READING on the pedal's own
+  // range bar, and the ESTIMATE on whichever row the pedal drives. Returns
+  // false when there was nothing on screen to move, which is the ordinary
+  // case: the rows are only drawn when a patch is open and its section
+  // expanded.
+  //
+  // THE ESTIMATES COME FROM renderer.js, not from a second copy of the
+  // formula. Two copies of `exp_mn + (cc/127) * (exp_mx - exp_mn)` — one that
+  // draws and one that moves — is how the mark on screen and the mark after a
+  // re-render would come to disagree.
+  // THE CONTRACT IS "IS THE SCREEN NOW RIGHT", not "did I move something".
+  // Those differ in the case that matters: with no patch open there is nothing
+  // to move and nothing is wrong, and a function answering "did I move
+  // anything" would say no and earn a render for every one of ~140 messages —
+  // the exact cost this whole mechanism exists to avoid. So it answers true
+  // when the drawing is correct, including when there is nothing to draw, and
+  // false ONLY when a render is genuinely owed.
+  function movePedalMark() {
+    if (pedalPos == null) return true;
+    const mark = document.querySelector('#detail .pedal-pos');
+    if (mark) {
+      mark.style.left = `${(pedalPos / 127) * 100}%`;
+      mark.setAttribute('title', `Expression pedal: ${pedalPos}`);
+    } else if (document.querySelector('#detail .param.param-range')) {
+      // The pedal's own row is on screen with no reading on it — the Tier 1
+      // birth case, and the bug of 18 Nov: a mark cannot be moved into
+      // existence.
+      return false;
+    }
+    // shownPatch(), NOT currentPatch(). In a live session the pane renders
+    // `working` — the live edit buffer — and `currentPatch().params` is still
+    // what the FILE says. Reading the file here made this function answer for
+    // the pedal's OLD assignment: measured on hardware 18 Nov 2026, with
+    // exp_fn moved to FX 2 Rate through its dropdown, the estimate lookup
+    // missed on every message and earned a render for each — 133 renders for
+    // 133 messages, the one thing this path exists to avoid. The marks were
+    // drawn CORRECTLY throughout, because the render reads the working copy,
+    // so nothing on screen looked wrong.
+    const patch = shownPatch();
+    const est = R.pedalEstimates((patch && patch.params) || null, pedalPos);
+    const driven = document.querySelectorAll('#detail .param.is-pedal');
+    // A DRIVEN-LOOKING ROW THE PEDAL NO LONGER DRIVES IS A STALE CLAIM, and
+    // the assignment can move under us: a panel recall, or a live edit of
+    // exp_fn, exp_mn or the amp switch. A hatched fill left where the pedal
+    // has no effect is exactly the wrong statement for a feature whose whole
+    // point is not to overclaim, so that case asks for a render rather than a
+    // nudge — and a render also restores the fill to the stored value, which
+    // nothing here could do from the DOM alone.
+    for (const row of driven) {
+      const key = row.getAttribute('data-key');
+      const max = Number(row.getAttribute('data-max')) || 0;
+      const fill = row.querySelector('.param-bar-fill');
+      if (!est || !key || est[key] == null || max <= 0 || !fill) return false;
+      const v = est[key];
+      fill.style.width = `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+      const bar = row.querySelector('.param-bar');
+      if (bar) {
+        bar.setAttribute('title',
+          `Expression pedal: about ${v} — estimated, not read from the Seven.`);
+      }
+    }
+    // And the other direction: a destination row that IS on screen and is not
+    // yet marked as driven needs the class, the hatch and the permanent circle,
+    // which only a render can give it. Checked per row rather than by counting,
+    // because a row in a COLLAPSED section is absent for reasons that have
+    // nothing to do with the pedal — counting would force a render on every
+    // message whenever a section was folded.
+    if (est) {
+      for (const key of Object.keys(est)) {
+        const row = document.querySelector(`#detail .param[data-key="${key}"]`);
+        if (row && !row.classList.contains('is-pedal')) return false;
+      }
+    }
+    return true;
+  }
   // The sound the INSTRUMENT says its buffer holds, when that is no longer the
   // one the patch names — after choosing a different instrument in audition
   // mode. The panel must describe what you are hearing, not what the file
@@ -343,7 +461,7 @@
     if (!isConnected()) return toast('Connect the Seven to choose a sound for a preset');
     const pickedSound = await chooseSound(
       `Bank ${bank} · Preset ${preset}`,
-      // §4 of out/save-what-you-hear.md: the hold is no longer the only way
+      // §4 of docs/save-what-you-hear.md: the hold is no longer the only way
       // to keep a sound, so this no longer says it is. Save Patch writes the
       // whole buffer to a file, which can be sent back any time; the hold is
       // what keeps it ON THE INSTRUMENT, in this slot, which is a different
@@ -818,16 +936,18 @@
   // Measure, then start. If the picture has not decoded yet the animation
   // waits for it rather than running against a guess — a few milliseconds
   // later is invisible, a mis-measured scan is not.
-  function startSampledArrival(hero, name) {
-    const wrap = hero.querySelector('.sound-art.is-sampled');
+  // `card` since 18 Nov 2026: it was `hero`, which was the wheel's name for
+  // the centre face. The caller passes the front card of the depth stack.
+  function startSampledArrival(card, name) {
+    const wrap = card.querySelector('.sound-art.is-sampled');
     const begin = () => {
       if (wrap) {
         sampledLanding = { startedAt: Date.now(), name };
         wrap.style.setProperty('--scan-delay', '0ms');
       }
-      hero.classList.add('is-landing', `is-${SAMPLED_ARRIVAL}`);
+      card.classList.add('is-landing', `is-${SAMPLED_ARRIVAL}`);
       setTimeout(() => {
-        hero.classList.remove('is-landing', `is-${SAMPLED_ARRIVAL}`);
+        card.classList.remove('is-landing', `is-${SAMPLED_ARRIVAL}`);
         sampledLanding = null;
       }, LAND_MS);
     };
@@ -840,80 +960,33 @@
     else img.addEventListener('load', go, { once: true });
   }
 
+  // THE HOVER-OPEN TEST IS GONE WITH THE PEEKS (18 Nov 2026).
+  //
+  // What stood here: `carouselOpen`, OPEN_MARGIN_X/Y, a document-level
+  // `pointermove` listener comparing clientX/clientY against the carousel's
+  // rect once a frame, and a `seven-modal-open` listener whose only job was
+  // to close the wheel when a dialog arrived over it.
+  //
+  // ALL OF IT EXISTED BECAUSE THE PEEKS WERE DRAWN OUTSIDE THE BOX. An
+  // element big enough to cover them would have caught passing traffic, so
+  // the test was done in coordinates instead — and a coordinate test on
+  // `document` does not care what is painted over the rect it is testing.
+  // That is where the modal click-through came from (Daniel, 2026-11-14):
+  // the wheel went on opening and animating under an open save dialog. It
+  // was fixed by asking SevenModal.isOpen(), which was the right fix for
+  // that bug and left the shape of the hazard in place.
+  //
+  // The depth stack draws entirely inside its own cell and has no hover
+  // state at all — the chevrons are the only hit targets — so there is
+  // nothing to open and nothing to test. REMOVED RATHER THAN LEFT INERT,
+  // which is Daniel's instruction and the right one: a dead listener gets
+  // re-found and re-fixed later by somebody who cannot tell it is dead.
+  //
+  // SevenModal.isOpen() KEEPS ITS OTHER CALLERS and is not removed; only
+  // this one stopped needing it. Same for the `seven-modal-open` event,
+  // which modal.js still dispatches.
   let turning = false;
-  // Whether the wheel is open. A STATE rather than a :hover query, because a
-  // turn re-renders the faces and fresh nodes are not hovered until the
-  // pointer moves — so the carousel shut itself the moment you used it
-  // (Daniel, 2026-08-12). It opens when the pointer arrives and closes when it
-  // leaves, and it survives everything in between.
-  let carouselOpen = false;
 
-  // Opening and staying open are DIFFERENT areas.
-  //
-  // The wheel used to claim a hit pad 104px to either side, so that a pointer
-  // travelling out to a peek did not leave it and shut it. But that pad also
-  // reached into the effects column, and coming up past Master Volume or FX1
-  // opened the carousel without going near it (Daniel, 2026-08-13).
-  //
-  // So: it OPENS only when the pointer is over the carousel itself, and it
-  // stays open until the pointer leaves a margin around it. Measured against
-  // the box rather than hit-tested against an element, because the peeks are
-  // drawn outside the box on purpose and an element big enough to cover them
-  // is an element big enough to catch passing traffic.
-  const OPEN_MARGIN_X = 96; // far enough to reach a peek
-  const OPEN_MARGIN_Y = 22;
-  let pointerQueued = false;
-  document.addEventListener('pointermove', (e) => {
-    if (pointerQueued) return;
-    pointerQueued = true;
-    // One test per frame: this fires on every mouse move.
-    requestAnimationFrame(() => {
-      pointerQueued = false;
-      const car = document.querySelector('[data-carousel]');
-      if (!car) { carouselOpen = false; return; }
-      // A DIALOG IS UP: this listener cannot see it any other way.
-      //
-      // The coordinate test a few lines down is deliberate — the peeks are
-      // drawn outside the carousel's box, so hit-testing an element big enough
-      // to cover them would catch passing traffic. What that trade gives up is
-      // the one thing an overlay relies on: a listener on `document` comparing
-      // clientX/clientY against a rect does not care what is painted over that
-      // rect. So the carousel went on opening and animating under an open save
-      // dialog, which Daniel saw and reported (2026-11-14).
-      //
-      // Asking SevenModal is the fix for the cause. Putting pointer-events:
-      // none on the carousel would not be: it would hide this from the mouse
-      // while leaving the actual defect — a coordinate test that believes it is
-      // the frontmost thing on screen — in place for the next listener.
-      //
-      // It also CLOSES one already open, so a dialog opening over a hovered
-      // carousel does not freeze it mid-animation behind the backdrop.
-      if (window.SevenModal && SevenModal.isOpen()) {
-        if (carouselOpen) { carouselOpen = false; car.classList.remove('is-open'); }
-        return;
-      }
-      const r = car.getBoundingClientRect();
-      const x = e.clientX;
-      const y = e.clientY;
-      const over = x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-      const near = x >= r.left - OPEN_MARGIN_X && x <= r.right + OPEN_MARGIN_X
-        && y >= r.top - OPEN_MARGIN_Y && y <= r.bottom + OPEN_MARGIN_Y;
-      const want = carouselOpen ? near : over;
-      if (want === carouselOpen) return;
-      carouselOpen = want;
-      car.classList.toggle('is-open', want);
-    });
-  });
-  // A DIALOG JUST OPENED. The guard above only runs when the pointer MOVES, so
-  // a dialog arriving over an already-hovered carousel left it open and
-  // mid-animation behind the backdrop until the mouse happened to move — which
-  // is the same report, by a different route. modal.js announces; this reacts.
-  document.addEventListener('seven-modal-open', () => {
-    if (!carouselOpen) return;
-    carouselOpen = false;
-    const car = document.querySelector('[data-carousel]');
-    if (car) car.classList.remove('is-open');
-  });
   // Where the wheel is now: liveSound when the instrument is holding something
   // other than what the file names, otherwise the file's own sound. Counting
   // from the FILE swallowed the first turn after a selection — the wheel
@@ -932,16 +1005,16 @@
     if (!sampledLanding) return;
     const elapsed = Date.now() - sampledLanding.startedAt;
     if (elapsed >= SCAN_MS) { sampledLanding = null; return; }
-    const hero = document.querySelector('[data-carousel] .is-hero');
-    if (!hero) return;
+    const front = document.querySelector('[data-carousel] .is-front');
+    if (!front) return;
     // Only if it is still the same instrument — a scan must never be handed
     // to whatever happens to be in the middle now.
-    if (hero.dataset.carName !== sampledLanding.name) return;
-    const wrap = hero.querySelector('.sound-art.is-sampled');
-    if (!wrap || hero.classList.contains('is-landing')) return;
+    if (front.dataset.carName !== sampledLanding.name) return;
+    const wrap = front.querySelector('.sound-art.is-sampled');
+    if (!wrap || front.classList.contains('is-landing')) return;
     measureScanBox(wrap);
     wrap.style.setProperty('--scan-delay', `${-elapsed}ms`);
-    hero.classList.add('is-landing', `is-${SAMPLED_ARRIVAL}`);
+    front.classList.add('is-landing', `is-${SAMPLED_ARRIVAL}`);
   }
 
   function turnCarousel(dir) {
@@ -950,23 +1023,30 @@
     const from = carouselAt == null ? carouselHome() : carouselAt;
     if (!car) { carouselAt = from + dir; renderDetail(); return; }
     turning = true;
-    // Two classes: one selects the direction, the other doubles the rule's
-    // specificity so a pointer resting on the face it just clicked cannot pin
-    // it in its hover position while the wheel turns.
+    // ONE CLASS PER DIRECTION. There used to be a second, `is-open`, and a
+    // note about doubling the rule's specificity "so a pointer resting on
+    // the face it just clicked cannot pin it in its hover position while the
+    // wheel turns". Neither survives the stack: the cards have no hover
+    // state and `pointer-events: none`, so there is no hover to be pinned in
+    // and nothing for a second class to out-rank.
     car.classList.add('is-turning', dir > 0 ? 'is-turning-next' : 'is-turning-prev');
-    car.classList.add('is-open');
     setTimeout(() => {
       turning = false;
       carouselAt = from + dir;
       renderDetail();
-      // The rebuilt faces inherit the open state; without this the wheel
-      // vanished under a stationary cursor. They inherit it WITHOUT the waking
-      // animation, or every turn would end with the neighbours fading in all
-      // over again.
+      // THE FRESH CARDS MUST NOT ANIMATE INTO PLACE. The faces are rebuilt
+      // at their new resting positions, and without this they would
+      // transition there from wherever the browser considers their start —
+      // which plays the whole step a second time, backwards.
+      //
+      // What this replaces: the same `no-anim` trick applied to re-open a
+      // wheel that would otherwise vanish under a stationary cursor. The
+      // vanishing is gone with the hover state; the one-frame suppression is
+      // still needed, for the different reason above.
       const fresh = document.querySelector('[data-carousel]');
-      if (fresh && carouselOpen) {
-        fresh.classList.add('is-open', 'no-anim');
-        void fresh.offsetWidth; // settle the open state before animating again
+      if (fresh) {
+        fresh.classList.add('no-anim');
+        void fresh.offsetWidth; // settle the new positions before animating again
         requestAnimationFrame(() => fresh.classList.remove('no-anim'));
       }
     }, TURN_MS);
@@ -1002,32 +1082,41 @@
   });
 
   document.addEventListener('click', (e) => {
-    // The Select button under the wheel does what clicking the middle does.
-    const sel = e.target.closest('[data-car-select]');
-    if (sel) {
-      const hero = document.querySelector('[data-carousel] .is-hero');
-      if (hero) chosenFromCarousel(hero.dataset.carName);
+    // THE CHEVRONS ARE THE ONLY HIT TARGETS (18 Nov 2026). They used to
+    // exist only below the no-peek width, as a stand-in for peeks that were
+    // hidden there; with the depth stack there is nothing aimable on a card,
+    // so they are the control at every width.
+    const step = e.target.closest('[data-car-step]');
+    if (step && step.closest('[data-carousel]')) {
+      turnCarousel(Number(step.dataset.carStep) > 0 ? 1 : -1);
       return;
     }
-    // Clicking a neighbour ADVANCES to it; only the one in the middle is a
-    // choice. Reaching past the centre to pick something would make the
-    // carousel a row of buttons rather than a wheel you turn.
-    const face = e.target.closest('[data-car-name]');
-    if (face && face.closest('[data-carousel]')) {
-      if (face.classList.contains('is-peek')) {
-        turnCarousel(face.classList.contains('is-next') ? 1 : -1);
-        return;
-      }
-      // The hero: this is the choice.
-      const carousel = face.closest('[data-carousel]');
-      const target = carousel.dataset;
-      const name = face.dataset.carName;
-      // What the instrument is actually holding — which after a selection is
-      // liveSound, not what the patch file still says.
-      const patch = currentPatch();
-      const loaded = (liveSound && liveSound.name) || (patch && patch.soundName);
-      if (name === loaded) return; // already playing this one
-      chosenFromCarousel(name);
+    // THE CARD IS THE CONTROL (Daniel, 18 Nov 2026). Clicking the front
+    // card loads it. The Select button that used to sit under the stack is
+    // gone — it appeared when the front card differed, which meant the block
+    // below it moved the moment you turned.
+    //
+    // IT DOES EXACTLY WHAT SELECT DID: chosenFromCarousel, 0x46 and nothing
+    // else. No change to the audition path, the kept chain, or the save flow.
+    //
+    // THE AFFORDANCE AND THE ACTION ARE THE SAME CONDITION, which is why
+    // neither needs a guard here. The front card only takes pointer events
+    // under `.has-moved:not(.is-unverified)` (index.html), and the chip is
+    // only in the DOM under the same test (renderer.js) — so a click cannot
+    // reach this branch when the front card is already loaded, or offline.
+    //
+    // WHY A DELEGATED CLICK IS NOT THE THING THE BRIEF WARNS ABOUT. The
+    // modal click-through came from a `pointermove` listener comparing
+    // clientX/clientY against getBoundingClientRect: a COORDINATE test,
+    // which is blind to whatever is painted over the rect it is testing.
+    // This is hit-testing — `e.target` is whatever the browser decided the
+    // press landed on, so with a dialog up the target is the dialog's own
+    // backdrop and `closest()` finds no card. The property the brief asks
+    // for holds by construction rather than by a guard, and
+    // view-anim-fires.js pins the modal half of it.
+    const card = e.target.closest('[data-carousel] .car-face.is-front');
+    if (card) {
+      chosenFromCarousel(card.dataset.carName);
       return;
     }
 
@@ -1042,10 +1131,15 @@
     // click on the empty space either side of the pictures targets the
     // carousel itself and is not "away" (Daniel, 2026-08-12).
     if (turning) return;
-    if (carouselAt === null && !carouselOpen) return;
+    // `carouselAt === null` IS THE WHOLE TEST NOW. It used to be
+    // `carouselAt === null && !carouselOpen` — with the wheel, a hovered
+    // carousel that had not been turned was still a state worth leaving,
+    // because the peeks were out. The stack has no open state: it looks the
+    // same whether or not a pointer is near it, so the only thing a click
+    // away can undo is a step that was actually taken.
+    if (carouselAt === null) return;
     if (e.target.closest('[data-carousel]')) return;
     carouselAt = null;
-    carouselOpen = false;
     renderDetail();
   });
 
@@ -1117,12 +1211,40 @@
     //
     // Nothing but the sound was sent, so the effects the player had are still
     // the effects the instrument is running.
-    audition.beginLive({ soundName: name, params: { ...(keptChain || {}) } });
+    // WITH NOTHING SELECTED THERE IS NO SNAPSHOT, SO ASK THE INSTRUMENT.
+    //
+    // `liveParams()` answers null when no session is open — and browsing the
+    // carousel from an empty setlist, or from anything else with no patch
+    // behind it, is exactly that state. The spread below then turned null
+    // into `{}` and carried nothing, so the pane drew the FILE's chain while
+    // the instrument ran the player's: three of six section switches showing
+    // OFF with the Seven playing them (measured 16 Nov 2026,
+    // test/ui/scenarios/fx-chain-hangover.js).
+    //
+    // THE WHOLE CHAIN, NOT THE SIX SWITCHES (Daniel, 16 Nov). With switches
+    // only a block renders "PHASER · ON · Level 44" — the ON read from the
+    // instrument and true, the Phaser and the 44 still the file's. Today the
+    // OFF pill makes the whole block read as not-in-play so the numbers
+    // beside it are ignored; the moment it says ON they are believed. A block
+    // honest about running and wrong about what it is running is a worse lie
+    // than a visibly stale one, not a smaller one.
+    //
+    // ONCE PER SESSION, NOT PER STEP. Turning the wheel calls nothing — only
+    // CHOOSING reaches here — and a session opens on the choice, so the next
+    // one has a snapshot to carry and never reaches this branch. Confirmed on
+    // hardware: 39 live rows after the first choice.
+    //
+    // AFTER THE SEND, DELIBERATELY. The instrument keeps its effects across
+    // `0x46` (measured 2026-08-09, read-back verified), so reading before or
+    // after gives the same values — and reading first would make the sound
+    // itself wait ~500ms on a control whose whole job is browsing.
+    const chain = keptChain || await readChainFromInstrument();
+    audition.beginLive({ soundName: name, params: { ...(chain || {}) } });
     renderDetail();
     // Land the choice on the freshly rendered face — the old one is gone.
-    const hero = document.querySelector('[data-carousel] .is-hero');
-    if (hero) {
-      startSampledArrival(hero, name);
+    const front = document.querySelector('[data-carousel] .is-front');
+    if (front) {
+      startSampledArrival(front, name);
     }
   }
 
@@ -1203,50 +1325,33 @@
 
   // ---- Who owns the arrow keys ---------------------------------------------
   //
-  // DERIVED AT PRESS TIME from which region holds focus. Never remembered.
+  // WHICH LIST OWNS THE ARROW KEYS: the one on screen. Derived from the tab.
   //
-  // This was `lastTouched` twice, and it broke twice. First as a gate that was
-  // never true (opening a backup run is not "selecting", so the flag stayed
-  // 'device' while a run filled the screen). Then as a gate that never reset:
-  // once you had clicked a patch, left/right were swallowed for as long as the
-  // library stayed open, and up/down kept driving the library's selection —
-  // auditioning a different patch on the instrument on every press — while the
-  // list you were watching never moved (Daniel, on 1.4.0, 2026-08-20).
+  // THREE ANSWERS BECAME ONE, and the history is why that matters. It was
+  // `lastTouched` twice and broke twice — first as a gate that was never true
+  // (opening a backup run is not "selecting", so the flag stayed 'device'
+  // while a run filled the screen), then as a gate that never reset: once you
+  // had clicked a patch, left/right were swallowed for as long as the library
+  // stayed open, and up/down kept driving the library's selection, auditioning
+  // a different patch on the instrument on every press, while the list you
+  // were watching never moved (Daniel, on 1.4.0, 2026-08-20).
   //
-  // Each fix was another clause, and the next navigation path nobody thought
-  // of would have broken it again. A remembered flag cannot answer "where am I
-  // working now", because nothing that happens on screen updates it.
+  // The fix after that was FOCUS: read from the DOM at press time, at region
+  // level, with "a closed library owns nothing" as a special case. It was
+  // right for a screen holding two regions at once, and it had a special case
+  // precisely because two regions could both be present while only one was
+  // usable.
   //
-  // Focus can: it is read from the DOM when the key is pressed, and clicking
-  // anywhere else changes it. REGION level, not row: these lists re-render on
-  // every refresh and that destroys focus on a child, so a row-level answer
-  // would go ambiguous immediately after each refresh — the same bug wearing a
-  // different hat. The question is which region you are working in, not which
-  // row, and the container survives its children being replaced.
+  // With four tabs there is exactly ONE navigable list on screen, so the
+  // question "which region is this keypress for" has a single derivable
+  // answer and no case left to get wrong. Deliberately NOT kept alongside the
+  // focus answer: two answers to "who owns the arrows" is the bug class
+  // itself, and adding this one on top would make three states to reason
+  // about instead of one (Daniel, 14 Nov 2026).
   //
-  // Focus on neither region — a fresh launch, nothing clicked — answers
-  // 'bank-region', which is what the app opens showing.
-  const focusedRegion = () => {
-    const el = document.activeElement;
-    const region = el && el.closest ? el.closest('#library, #bank-region') : null;
-    // A CLOSED LIBRARY OWNS NOTHING. Collapsing the tray is the other way of
-    // going back to On the Seven, and #library-head is inside #library — so the
-    // click that closes it leaves focus in a region with nothing on screen to
-    // drive. Read from the DOM like the rest of this: not "what was clicked"
-    // but "what is showing".
-    if (region && region.id === 'library' && !document.querySelector('#library.lib-open')) {
-      return 'bank-region';
-    }
-    return region ? region.id : 'bank-region';
-  };
-
-  // Clicking anywhere in a region gives that region focus. Capture phase, so it
-  // runs whatever the click goes on to do, and it changes no selection — this
-  // answers only "where am I working".
-  for (const id of ['library', 'bank-region']) {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('click', () => el.focus({ preventScroll: true }), true);
-  }
+  // It is still derived at press time and still never remembered — the tab is
+  // read from the same state the markup renders from, so nothing can drift.
+  const focusedRegion = () => (view === 'seven' ? 'bank-region' : 'library');
 
   document.addEventListener('keydown', (e) => {
     const vertical = e.key === 'ArrowUp' || e.key === 'ArrowDown';
@@ -1667,6 +1772,53 @@
     tintTimers[group] = setTimeout(() => el.classList.remove('nav-flash'), 1200);
   }
 
+  // BRING A JUST-OPENED SECTION INTO VIEW — AFTER IT HAS ROOM TO BE IN.
+  //
+  // THE TIMING IS THE WHOLE THING, and getting it wrong is silent. The body
+  // animates `grid-template-rows: 0fr -> 1fr` over 180ms, so at the moment the
+  // class is toggled the pane's scrollHeight STILL EQUALS its clientHeight —
+  // there is nowhere to scroll yet. A scrollIntoView issued there is not
+  // ignored, it SUCCEEDS at scrollTop 0, and by the time the section has
+  // height the scroll is long finished. Measured 18 Nov 2026: opening the
+  // Expression Pedal tray gave `scrollTop 0 -> 0 of 86`, with the contents
+  // ending 57px below the pane.
+  //
+  // Waiting also makes the measurement exact rather than predicted, so this
+  // asks the plain question — is any of it outside the pane — against the real
+  // rect.
+  //
+  // transitionend AND A TIMER, because a cancelled transition never fires one
+  // (the same hazard view-anim.js guards for modals, and for the same reason:
+  // the tray that fails to arrive is the bug). Whichever comes first wins, and
+  // `once` makes the second a no-op.
+  function scrollSectionIntoView(el) {
+    const body = el.querySelector('.fx-body');
+    const reduced = SevenViewAnim.reducedMotion();
+    const go = () => {
+      const dr = detailEl.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      if (er.top >= dr.top && er.bottom <= dr.bottom) return;   // already whole
+      // BLOCK: 'START' — "anchor down to that tray" (Daniel, 18 Nov 2026).
+      // 'nearest' does the smallest scroll that satisfies the test, which for
+      // a tall section leaves its header at the bottom edge and most of it
+      // still below. Anchoring the top is also the same answer however the
+      // tray was opened, by its own header or by a knob on the panel strip.
+      // The browser clamps it, which is what makes the LAST section behave:
+      // it comes up as far as there is room for and no further.
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    };
+    if (reduced || !body) { go(); return; }
+    let done = false;
+    const once = () => {
+      if (done) return;
+      done = true;
+      body.removeEventListener('transitionend', once);
+      go();
+    };
+    body.addEventListener('transitionend', once);
+    setTimeout(once, 260);
+  }
+
   // Single path for all expand/collapse changes: keeps the `collapsed` map and
   // the DOM class in sync, animates via CSS (no re-render), and applies the
   // open cues. Closing is plain — no highlight.
@@ -1676,13 +1828,7 @@
     if (el) {
       el.classList.toggle('collapsed', isCollapsed);
       if (!isCollapsed) {
-        if (opts.scroll) {
-          const dr = detailEl.getBoundingClientRect();
-          const er = el.getBoundingClientRect();
-          if (er.top < dr.top || er.bottom > dr.bottom) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-          }
-        }
+        if (opts.scroll) scrollSectionIntoView(el);
         if (opts.tint !== false) flashTint(el, group);
       }
     }
@@ -1806,17 +1952,26 @@
   const listEl = document.getElementById('patch-list');
   const detailEl = document.getElementById('detail');
 
-  // Bank labels match the hardware panel (banks are numbered 1-4). Restore
-  // prompts will tell the user which physical button to press.
-  const bankLabel = (i) => `Bank ${banks[i].name}`;
+  // `bankLabel(i)` IS GONE (17 Nov 2026). It read `Bank ${banks[i].name}`
+  // and had exactly one caller — the view field feeding the sound-engine
+  // block's "Bank 1 · Preset 3" caption, which was removed the same day.
+  // Deleted with it rather than left as a helper nothing calls: the one-line
+  // grep this repo uses to find dead surfaces would have reported it
+  // forever, and the string is trivially rebuilt if it is ever wanted.
+  // Bank numbering still matches the hardware panel (1-4) everywhere it
+  // appears; restore prompts name the physical button.
 
   // Bank 1 is Crumar's, and the Seven refuses writes to it. That used to be a
   // badge on all eight of its rows and on none anywhere else — a fact about
   // the bank, worn by the presets. It belongs on the tab, once
   // (Daniel, 2026-08-16). The lock is decoration for the label beside it, so
   // it is hidden from the accessibility tree and the tab keeps its own name.
-  // Daniel's words, 2026-08-16. Verbatim.
-  const BANK1_LOCK_TIP = 'Crumar reserves Bank 1 for its 8 models — they can not be overwritten.';
+  // Daniel's words, 2026-08-16, corrected to "cannot" on 16 Nov 2026 — and no
+  // longer written here. ONE DEFINITION: save-plan.js owns the sentence and
+  // every surface that states this fact reads it, so the tab lock, the save
+  // dialog's note and the transfer runner's three refusals cannot drift into
+  // three phrasings of one rule. They already had two.
+  const BANK1_LOCK_TIP = SevenSavePlan.BANK1_LOCKED;
   const LOCK =
     '<svg class="bank-tab-lock" viewBox="0 0 12 14" width="10" height="12" aria-hidden="true" ' +
     'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" ' +
@@ -1878,10 +2033,94 @@
             `</button>`
       )
       .join('');
+
+    // ---- STEP 2: DRAW THE FRESHNESS -------------------------------------
+    //
+    // A slot the app has not heard from THIS SESSION is showing the past: a
+    // backup record, which may or may not still be what the Seven holds. It
+    // is drawn faded. Selecting it recalls it, the 0x45 names the sound,
+    // recordSlotSound files it and renderList() runs again — so the row comes
+    // up to full on its own, with no refresh path of its own to maintain.
+    //
+    // THE VERDICT COMES FROM src/ots-freshness.js, which is step 1 and is
+    // where this decision is unit-tested. The rule drawn here is only
+    // "from-backup is faded": a live-read row is current, and an EMPTY row is
+    // not claiming anything about the past to be stale about — it already
+    // says "Not backed up" in words.
+    //
+    // THE CLASS IS APPLIED AFTER THE MARKUP rather than threaded through
+    // renderer.js's renderPatchRow: three of the four row shapes are built
+    // here and one is built there, and a parameter added to the shared
+    // renderer for a state only this list has would be the wrong place for
+    // it.
+    //
+    // NO SHIMMER. 0bf1c9b carries a `pending` flag for the ~1.4s while the
+    // parameters arrive, and drawing it would mean tracking liveParams per
+    // slot — a second piece of session state to keep. It is not free, so it
+    // is not here. Daniel, 16 Nov: "It's such a short period of time that the
+    // FX chain will be wrong. Let's not over-engineer this."
+    for (const row of listEl.querySelectorAll('.patch-row')) {
+      const i = Number(row.dataset.index);
+      const slot = bank.patches[i];
+      const seen = verifiedSlots.get(`${bankIndex}:${i}`);
+      const view = SevenOtsFreshness.slotView({
+        backupName: slot ? slot.name : null,
+        backupSound: slot ? slot.soundName : null,
+        liveSound: seen ? seen.soundName : null,
+      });
+      // BANK 1 NEVER FADES. The fade says "this describes the past and may
+      // have moved since". A factory bank cannot be stored to, so its record
+      // is still current however old it is — fading it would be the same
+      // false caveat the line above the rows just stopped making.
+      row.classList.toggle('is-stale',
+        view.state === 'from-backup' && !SevenOtsFreshness.bankIsFactory(bankIndex));
+    }
   }
 
   let lastDetailKey = null;
   let lastSaveBar = false; // was the save block showing on the previous render?
+
+  // THE CAPTION SITS BELOW THE PAINTED DRAWING, NOT BELOW THE BOX.
+  //
+  // `.car-count` was pinned to the box at `bottom: -2px`. The box is square
+  // and the art is centred inside it by object-fit: contain, so how much empty
+  // space there is under the drawing DEPENDS ON THE DRAWING: a landscape one
+  // leaves letterboxing the caption can fall into, and a PORTRAIT one fills
+  // the box top to bottom and leaves none at all.
+  //
+  // So the caption bit into the artwork on every portrait instrument —
+  // bechstein_piano, venice, both uprights, reed — and had done since it was
+  // written. carousel-caption reported it as a 0.8px overlap because it
+  // happened to be measuring a 512x418 landscape drawing, and the red
+  // CLEARED when the box went to 160 for the same accidental reason: the
+  // letterbox grew past the caption's fixed offset. The cause moved out from
+  // under the test rather than being fixed (Daniel, 18 Nov 2026).
+  //
+  // CSS CANNOT EXPRESS THIS — there is no selector for the painted area under
+  // object-fit — so the offset is computed from the image's natural ratio,
+  // which is the same arithmetic the scenario already does to measure it.
+  const CAPTION_GAP = 2;
+  function placeCaption() {
+    const cap = detailEl.querySelector('.car-count');
+    const img = detailEl.querySelector('.engine-carousel .car-face.is-front img');
+    if (!cap || !img) return;
+    const box = detailEl.querySelector('.engine-carousel');
+    if (!box) return;
+    const side = box.getBoundingClientRect().height;
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    // NOT LOADED YET MEANS NOT MEASURABLE. Placing it on a guess would be the
+    // same mistake one layer down, so wait for the image and re-place then.
+    if (!nw || !nh || !side) {
+      img.addEventListener('load', placeCaption, { once: true });
+      return;
+    }
+    const scale = Math.min(side / nw, side / nh);
+    const letterbox = (side - nh * scale) / 2;   // empty space under the art
+    const capH = cap.getBoundingClientRect().height || 14.5;
+    // `bottom` is measured up from the box's bottom edge; negative hangs below.
+    cap.style.bottom = `${letterbox - capH - CAPTION_GAP}px`;
+  }
 
   function renderDetail() {
     const patch = currentPatch();
@@ -1900,8 +2139,12 @@
         }
         : deviceSel
           ? {
-            bankLabel: bankLabel(deviceSel.bank),
-            patchNumber: deviceSel.preset + 1,
+            // NO bankLabel/patchNumber. They existed solely to feed the
+            // "Bank 1 · Preset 3" caption in the sound-engine block, which
+            // was removed 17 Nov 2026 — and a view field with no reader is
+            // what this repo calls the tell for an unfinished capability, so
+            // they went with their consumer rather than sitting here looking
+            // wired. Both are one line from deviceSel if ever wanted back.
             // Bank 1 is the factory presets and the app will not write there,
             // so the picture is not a control at all on those slots — it says
             // why on hover instead. A button that opens only to refuse is a
@@ -1922,13 +2165,18 @@
         // Two statements, not one long line: what is missing, then what to do
         // about it (Daniel, 2026-08-13).
         ? `No backup for Bank ${deviceSel.bank + 1} · Preset ${deviceSel.preset + 1}\n\n` +
-          'Connect to a Crumar Seven and click the “Back up instrument” button.'
+          'Connect to a Crumar Seven and click the “Back up Seven” button.'
         : 'Select a patch';
     // While a patch is live, the panel shows the WORKING copy — the values the
     // instrument currently holds, including edits not yet saved to disk.
     const live = audition.isLive();
-    const working = audition.workingParams();
-    let shown = live && working ? { ...patch, params: working } : patch;
+    // ONE EXPRESSION FOR "THE PATCH AS SHOWN", shared with everything else
+    // that has to agree with this pane. It was written out longhand here AND
+    // in shownPatch() — the same three lines twice — and on 18 Nov 2026 a new
+    // consumer reached for the wrong one: movePedalMark read currentPatch(),
+    // got the FILE's exp_fn while the pane was rendering the working copy's,
+    // and so disagreed with this render on every single CC message.
+    let shown = shownPatch();
     // The buffer's own instrument wins while live: name, badge, illustration
     // and — through engineGroupFor — which engine's controls are shown.
     if (live && liveSound && shown) {
@@ -1953,13 +2201,16 @@
     const saveBarNew = nowActive && !lastSaveBar;
     lastSaveBar = nowActive;
     detailEl.innerHTML = patch
-      ? R.renderDetail(shown, { showRaw, collapsed, live, saveBar, saveBarNew, ...pos })
+      ? R.renderDetail(shown, {
+        showRaw, collapsed, live, saveBar, saveBarNew, pedalPos, ...pos,
+      })
       : `<div class="placeholder">${emptyMsg}</div>`;
     detailEl.scrollTop = keepScroll;
     lastDetailKey = key;
     updateKnobRings();
     dressParamSelects(detailEl);
     resumeSampledArrival();
+    placeCaption();
     // LAST, because it decorates what was just painted. Every path that
     // repaints the panel goes through here, so nothing has to remember to
     // re-apply it.
@@ -2001,7 +2252,7 @@
     // list", and dimming there would put the panel's controls out of reach
     // whenever a tray moved — a behaviour change, where this is a visual cue
     // (Daniel, 2026-08-23: "not a behaviour change").
-    if (fromLibrary !== libRoot.classList.contains('lib-open')) return true;
+    if (fromLibrary !== (view !== 'seven')) return true;
     // Now the only question left, and it is the one the whole thing is about:
     // is the row for what is being described actually rendered. Tabs, bank
     // tabs, search and clearing search all answer it by themselves — a row
@@ -2096,6 +2347,32 @@
   // Which patch the detail panel is acting on: the library selection when that
   // was touched last, otherwise the selected bank slot. Both app.js and the
   // audition module work from this one answer.
+  // THE EFFECTS CHAIN, READ OFF THE INSTRUMENT. Used only where the app has
+  // no snapshot to carry — see chosenFromCarousel, which is the one caller.
+  //
+  // THE KEYS COME FROM THE SCHEMA, not from a list written here. The chain is
+  // every `efx_` parameter — 39 of 110, measured by tools/fx-chain-size.js —
+  // and a hardcoded copy would be a second definition of "the chain" to keep
+  // in step with the renderer's sections.
+  //
+  // ALL OR NOTHING, the same rule src/param-read.js applies to a buffer read.
+  // A chain of thirty values read and nine remembered is worse than one
+  // visibly stale: nothing afterwards could tell which were which, and the
+  // panel would be confidently wrong about the nine.
+  async function readChainFromInstrument() {
+    if (!isConnected()) return null;
+    const keys = (schema.parameters || [])
+      .filter((p) => /^efx_/.test(p.group))
+      .map((p) => p.key);
+    const out = {};
+    for (const key of keys) {
+      const r = await window.sevenAPI.midi.readParam(key);
+      if (!r || !r.ok) return null;
+      out[key] = r.value;
+    }
+    return out;
+  }
+
   function currentTarget() {
     if (lastTouched === 'library' && libSelected) {
       return { file: libSelected.file, patchIndex: libSelected.patchIndex || 0 };
@@ -2284,11 +2561,23 @@
     // nothing, so `deviceSel` can be stale from the moment it is set. Naming a
     // slot from a stale belief would be an instruction to overwrite something
     // the player did not mean, which is worse than naming nothing at all
-    // (out/save-what-you-hear.md §3).
+    // (docs/save-what-you-hear.md §3).
     //
     // The app's own recalls do NOT make this true. They put the instrument
     // somewhere, but say nothing about where it has been moved to since.
     slotIsKnown: () => !!(lastStatus && lastStatus.sendPc === 1),
+    // AN OVERWRITE WAS ATTEMPTED HERE, so the app's reading of that slot is no
+    // longer good for anything. See forgetSlot above for why forgetting is the
+    // only honest answer.
+    //
+    // 1-BASED IN, 0-BASED OUT, converted here rather than at either end: the
+    // hold screen's slot comes from holdSlot(), which adds one so the dialog
+    // can print what the instrument's own panel prints, and verifiedSlots is
+    // keyed the way the bank rows are indexed. This project already has two
+    // bank/preset conventions one IPC call apart, and a slot that lands on the
+    // wrong one does not fail — it answers about somebody else's preset
+    // (CLAUDE.md, "Two coordinate conventions, one seam apart").
+    forgetSlot: (slot) => forgetSlot(slot.bank - 1, slot.preset - 1),
     // Whether Send CC could not be borrowed, so the save modal can say that
     // panel moves may not have reached the screen. See ccFailed above: the
     // alternative was a toast at a moment when it did not yet matter.
@@ -2311,7 +2600,12 @@
         (e) => e.file === file && (e.patchIndex || 0) === (patchIndex || 0)
       );
       if (!entry) return;
-      setLibraryOpen(true);
+      // THE TAB IS THE TRIP NOW. This used to open the library tray; with four
+      // tabs, going to a patch means selecting the tab that holds it. The
+      // component's own reveal() moves its internal view too — setView keeps
+      // the two in step rather than letting the tab strip and the list
+      // disagree about which one is showing.
+      setView('patches');
       libView.reveal(file, patchIndex, { tab: 'patches' });
       // ALREADY ANSWERED. This is the app completing a save the player asked
       // for, not the player navigating away from one — and the save leaves the
@@ -2330,9 +2624,10 @@
   // while connected — offering it otherwise would be a button that can't work.
   // The wording never implies the patch is SAVED: it isn't, and can't be
   // without a three-second panel hold (no store opcode exists).
-  // Region header carries the honesty label: this view is what the LAST
-  // BACKUP saw, not a live read — the Seven has no read-slot opcode.
-  const sevenHead = document.getElementById('seven-head');
+  // The honesty label: this view is what the LAST BACKUP saw, not a live read
+  // — the Seven has no read-slot opcode. It lives on its own line above the
+  // rows now (#bank-asof); the region header that used to carry it is gone
+  // with the two-tray layout.
   // Shared by the expanded header and the collapsed strip, so the two can
   // never drift or depend on each other's render order.
   // HOW OLD, not just when.
@@ -2352,14 +2647,29 @@
   const fmtClock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     .replace(/\s?([AP])M/i, (m, p) => `${p.toLowerCase()}m`);
 
+  // Has THIS bank got a backup record behind any of its slots? Per bank,
+  // because `banksAsOf` is the newest date across all four and says nothing
+  // about which ones are covered.
+  const bankHasRecord = (b) => !!(banks[b] && banks[b].patches.some(Boolean));
+
   function asOfText() {
-    const d = banksAsOf ? new Date(banksAsOf) : null;
-    const age = banksAsOf ? SevenLibraryView.ago(banksAsOf) : '';
-    // Same day, nothing verified: the age IS the answer, and printing the date
-    // beside it makes somebody read "21 Aug" to work out that it means today.
-    if (d && !isNaN(d) && age === 'today' && !verifiedSlots.size) {
-      return 'as of last backup · today';
+    // BANK 1 IS FACTORY AND CANNOT GO STALE. The decision and both of its
+    // cases are in src/ots-freshness.js, where they are unit-tested; this
+    // only supplies which bank is on screen and whether it has a record.
+    if (SevenOtsFreshness.bankIsFactory(bankIndex)) {
+      return SevenOtsFreshness.factoryBankLabel({ hasRecord: bankHasRecord(bankIndex) });
     }
+    // THE SAME-DAY SPECIAL CASE IS GONE, and it is gone because the general
+    // rule swallowed it (17 Nov 2026). It read:
+    //
+    //   if (age === 'today' && !verifiedSlots.size) return 'as of last backup · today';
+    //
+    // and its comment said why — "the age IS the answer, and printing the
+    // date beside it makes somebody read '21 Aug' to work out that it means
+    // today". That reasoning was never specific to today. asOfLabel now
+    // prints the age alone on every day, so this branch had become a copy of
+    // what the function it guards already returns, and a second place that
+    // would have to be found and changed the next time the wording moves.
     return SevenOtsFreshness.asOfLabel({
       banksAsOf,
       verified: verifiedSlots.size,
@@ -2389,18 +2699,19 @@
   // Two triggers, because neither is sufficient alone. The timer handles an app
   // sitting open on a stage all night; the focus listener handles a laptop that
   // was ASLEEP across midnight, where the timer may not have fired at all.
-  // EVERY PLACE THE FRESHNESS LINE APPEARS, repainted together.
+  // ONE PLACE SAYS IT NOW, which is what this indirection was always for.
   //
-  // It appears twice: in the region header, and in the collapsed strip when the
-  // library is open. Repainting one and not the other leaves two places on
-  // screen making different claims about the same slots — which is what
-  // happened when a slot read called updateSevenHead() alone (2026-08-21).
+  // It used to appear twice — in the region header and in the collapsed strip
+  // — and repainting one without the other left two places on screen making
+  // different claims about the same slots, which is what happened when a slot
+  // read called updateSevenHead() alone (2026-08-21). The second place is gone
+  // with the trays; the indirection stays, because the next thing to show it
+  // should join here rather than paint its own copy.
   //
   // So every trigger goes through here rather than picking a renderer: the day
   // rollover, the window focus listener, and a slot read.
   const refreshAgeLabels = () => {
-    updateSevenHead();
-    updateBankStrip();
+    updateFreshLine();
   };
   SevenDayRollover.startDayRollover({ onRollover: refreshAgeLabels });
   // Labels only — NOT refreshLibrary(). Measured with 54 files: 0.096ms per
@@ -2469,19 +2780,11 @@
     }
   }
 
-  function updateSevenHead() {
-    // The chevron is part of the header, not decoration on the collapsed
-    // strip: expanded, this header used to lose it and with it any sign that
-    // the region closes at all, while "On this computer" kept its chevron in
-    // both states (Daniel, 2026-08-13). Both regions now say the same thing
-    // the same way.
-    const chev = '<span class="fx-chevron"><svg viewBox="0 0 14 9" width="14" height="9" aria-hidden="true"><path d="M2 2 L7 7 L12 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
-    // asOfText(), not a second copy of the same sentence: the collapsed strip
-    // and this header used to build it independently, which is two places for
-    // one rule to drift.
-    sevenHead.innerHTML =
-      `${chev}<span>On the Seven</span> <span class="asof">${esc(asOfText())}</span>`;
-  }
+  // updateSevenHead is GONE with the "ON THE SEVEN" region header it wrote.
+  // The tab says which region you are in, and the freshness caveat it used to
+  // carry is its own line now — updateFreshLine, which uses the same
+  // asOfText() this did, so there is still exactly one place that sentence is
+  // built.
 
   // Lit knob = its effect is ON in the selected patch (amber cap fill + amber
   // outline; the accent EXPANDED ring is a separate cue on the outer ring only
@@ -2593,7 +2896,7 @@
     updateClaviGroup();
     // Function declaration in the library block below — hoisted, and
     // renderAll only ever runs after the whole IIFE has initialised.
-    updateBankStrip();
+    updateFreshLine();
   }
 
   tabsEl.addEventListener('click', (e) => {
@@ -2608,6 +2911,10 @@
     // session first, then select — not by synthesising a click.
     bankIndex = Number(tab.dataset.bank);
     renderAll();
+    // The bank tabs themselves hold still; the eight rows under them fade.
+    // AFTER renderAll, which replaces #patch-list's contents — fading before
+    // it would animate the rows that are about to be thrown away.
+    SevenViewAnim.fadeIn(listEl);
   });
 
   // Same paired-click rename as the library (see library-view.js for why a
@@ -2701,7 +3008,14 @@
     if (!head || !head.dataset.group) return;
     // Toggle without re-render so the body height animates. Knob rings update
     // as part of setSectionCollapsed (persistent while open; pdl_exp has none).
-    setSectionCollapsed(head.dataset.group, !collapsed[head.dataset.group]);
+    //
+    // SCROLL: TRUE SINCE 18 Nov 2026 (Daniel) — opening a tray anchors to it,
+    // as the JUNO-Xtra editor does. The option and its logic already existed
+    // and only the PANEL-KNOB path passed it, so navigating to a section from
+    // the instrument's drawing brought it into view and opening the very same
+    // section by its own header did not. One behaviour now, both doors.
+    // Closing never scrolls: nothing arrived to look at.
+    setSectionCollapsed(head.dataset.group, !collapsed[head.dataset.group], { scroll: true });
   });
 
   // Enum dropdowns follow the same honesty rule as the pill: a change never
@@ -2731,21 +3045,106 @@
     audition.offerAudition();
   });
 
-  // ---- Library section (on-disk library; data via preload IPC) --------------
-  // Collapsible section below the bank rows. Reuses the fx-section disclosure
-  // classes; expanded/collapsed persists across launches (view state —
-  // localStorage, never patch data). The body is the self-contained
-  // SevenLibraryView component: data in, events out.
+  // ---- The four tabs (on-disk library; data via preload IPC) ---------------
+  //
+  // ONE LIST ON SCREEN. Seven | Patches | Setlists | Backups at level 1, with
+  // the bank tabs as a second level under Seven. The three word tabs are the
+  // library's own three views, which used to be a segmented control INSIDE the
+  // library tray; they are level 1 now and the tray is gone.
+  //
+  // The body is still the self-contained SevenLibraryView component — data in,
+  // events out — and it is still the thing that knows what a setlist row looks
+  // like. All that changed is who tells it which of its three views to show.
   const libRoot = document.getElementById('library');
-  const libSection = document.getElementById('library-section');
-  const libHead = document.getElementById('library-head');
-  const libCount = document.getElementById('library-count');
-  const libReveal = document.getElementById('library-reveal');
-  const bankStrip = document.getElementById('bank-strip');
-  const bankStripLabel = document.getElementById('bank-strip-label');
-  const splitDivider = document.getElementById('split-divider');
-  const LIB_OPEN_KEY = 'seven.libraryOpen';
-  const LIB_SPLIT_KEY = 'seven.librarySplit';
+  const topTabs = document.getElementById('top-tabs');
+  const bankAsOf = document.getElementById('bank-asof');
+  // #foot-seven IS NOT READ FROM HERE ANY MORE. Bank 1's sentence moved up
+  // to #fresh-line on 17 Nov; the element stays in index.html for the
+  // Seven-tab action its own comment reserves it for, and a const pointing
+  // at it with no reader would be the thing this file keeps warning about.
+  const bank1Note = document.getElementById('bank1-note');
+  // WHICH TAB, and the persisted key the tray used to write. The tray's
+  // open/closed state and its dragged split are both gone; what persists now
+  // is simply which of the four you were on.
+  const VIEW_KEY = 'seven.view';
+  const VIEWS = ['seven', 'patches', 'setlists', 'backups'];
+  let view = VIEWS.includes(localStorage.getItem(VIEW_KEY))
+    ? localStorage.getItem(VIEW_KEY) : 'seven';
+
+  // THE LOGO IS INLINED, never loaded through <img>: an <img> SVG is its own
+  // document and inherits nothing, so currentColor would resolve to nothing
+  // and neither the theme nor the lit state would reach it. Same rule the
+  // panel drawing and the instrument art already follow.
+  {
+    const ink = topTabs.querySelector('.top-logo-ink');
+    if (ink) ink.innerHTML = window.sevenAPI.getLogoSvg();
+  }
+
+  function setView(next, opts = {}) {
+    if (!VIEWS.includes(next)) return;
+    view = next;
+    libRoot.dataset.view = view;
+    for (const b of topTabs.querySelectorAll('.top-tab')) {
+      b.setAttribute('aria-selected', String(b.dataset.view === view));
+    }
+    localStorage.setItem(VIEW_KEY, view);
+    // The three word tabs ARE the library's own views, so selecting one tells
+    // the component which to render. 'seven' is not one of its views, so it is
+    // left showing whatever it last had — nothing is on screen either way.
+    const libRendered = view !== 'seven' && libView ? libView.setTab(view) : false;
+
+    // EXACTLY ONE updatePanelReach PER TAB CHANGE, which is what the tray swap
+    // this replaces also did. The out-of-reach cue nudges only on the pass
+    // that ENTERS the state (`is-new`, guarded by reachWasOut), so a second
+    // pass in the same change strips the class and the arrow never moves —
+    // and panel-reach.js asserts it is running. The library's own render ends
+    // in on.rendered, which is one such pass, so this only adds one when
+    // nothing rendered.
+    //
+    // NO renderAll(). Swapping which list is on screen re-renders neither of
+    // them — the rows are already drawn and the tab only decides which are in
+    // the layout — exactly as the two trays traded places without re-rendering.
+    // Calling it here would repaint the detail panel too, which is the second
+    // pass this is avoiding.
+    if (!opts.quiet && !libRendered) updatePanelReach();
+    if (!opts.quiet) fadeList();
+  }
+
+  // FADE ONLY WHAT CHANGED (18 Nov 2026, ported from JUNO-Xtra).
+  //
+  // Xtra fades the body BELOW a shared strip rather than the whole view, and
+  // the reason transfers exactly: a whole-pane fade flashes the thing you
+  // just clicked, which reads as the app redrawing rather than responding.
+  //
+  // HERE THE SHARED STRIP IS EVERYTHING ABOVE THE ROWS — the nav, the four
+  // top tabs, and the bank tabs — and the LIST is what fades. On the Seven
+  // tab that is #patch-list; on the other three it is the library's own
+  // .lib-list. One of the two is on screen at a time.
+  //
+  // NOT .lib-bar, AND THAT IS A REPORTED EDGE rather than an oversight: the
+  // bar's contents do change between tabs (the search field is absent on
+  // Backups' run list) and it does not fade, so on those two moves a control
+  // appears without the motion the rows get. Daniel's brief named the list;
+  // widening it to the bar is his call, not a CSS one.
+  function fadeList() {
+    const el = view === 'seven' ? listEl : libRoot.querySelector('.lib-list');
+    SevenViewAnim.fadeIn(el);
+  }
+
+  topTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('.top-tab');
+    if (!tab) return;
+    setView(tab.dataset.view);
+  });
+
+  // SPRING-LOADING, kept. Dragging a patch onto the Setlists tab opens it, as
+  // it has since the tab was a segment inside the library tray — the behaviour
+  // moved out here with the control rather than being lost to the redesign.
+  topTabs.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.types.includes('text/seven-file')) return;
+    const tab = e.target.closest('.top-tab[data-view="setlists"]');
+    if (tab && view !== 'setlists') setView('setlists');
+  });
   // Which patches the Patches tab lists. A PREFERENCE, so it survives a
   // launch — the tab you were on and the text in the search box are things
   // you did, and they do not (Daniel, 2026-08-14).
@@ -2785,14 +3184,21 @@
         await m.action();
         m.close();
       },
-      counts: (shown, total) => {
-        libCount.textContent = `— ${shown}`;
-      },
       // The picker's Instruments tab. A GETTER, read at each render, so it
       // follows the connected unit's table the moment one is read and falls
       // back to the schema when nothing is plugged in (setSoundList). Slots
       // reference these by NAME, never by id: ids are not portable across
       // units (schema soundsNote).
+      // THE COMPONENT CHANGED ITS OWN VIEW, so the tab strip follows. It does
+      // that from reveal() and from beginSetlistRename() — paths that move you
+      // to where the thing you asked for actually lives. Without this the
+      // strip would still say Patches while the list showed Setlists: two
+      // places answering "where am I" differently, which is exactly what one
+      // list on screen is supposed to make impossible.
+      //
+      // setView calls back into libView.setTab, which returns immediately when
+      // the tab already matches — so this cannot loop.
+      tabChanged: (tab) => setView(tab),
       get sounds() { return soundList; },
       select: (entry, opts = {}) => selectLibraryEntry(entry, opts),
       // The row's own Send control. THE SAME PATH the context menu uses, so
@@ -3283,13 +3689,10 @@
     const data = await window.sevenAPI.library.list();
     libData = data; // last known state — undo steps capture from it
     libEntries = data.patches;
-    // update() renders, and the render reports both numbers back through
-    // on.counts — the header follows the list, the folder total follows the
-    // button that opens the folder.
     libView.update(data);
     // The bank region derives from the same list — one fetch feeds both.
     rebuildBanks(data.patches);
-    updateSevenHead();
+    updateFreshLine();
     // Keep the detail in sync if the selected entry changed on disk.
     if (libSelected) {
       const fresh = data.patches.find(
@@ -3308,192 +3711,102 @@
     renderAll();
   }
 
-  // The bank summary strip shown while the Library is expanded. It ALWAYS
-  // shows the device selection when one exists — regardless of what's
-  // selected in the library — and falls back to bank-only when no preset has
-  // been selected this session.
-  function updateBankStrip() {
-    // TWO PARTS, because only one of them may give way. A long patch name
-    // wrapped the strip onto a second line and made the header grow — "Bank 1
-    // · Crumar Experimental Piano" is enough to do it (Daniel, 2026-08-17).
-    // The bank and the as-of date are short and load-bearing, so they stay
-    // whole; the name truncates, and carries the full text as its tooltip.
-    if (deviceSel) {
-      const bank = banks[deviceSel.bank];
-      const patch = bank.patches[deviceSel.preset];
-      bankStripLabel.innerHTML =
-        // A NON-BREAKING space after the separator: a normal one is at the
-        // element's edge and HTML collapses it, which read as "Bank 1 ·Crumar".
-        `<span class="strip-bank">— Bank ${esc(bank.name)}${patch ? ' ·\u00a0' : ''}</span>` +
-        (patch ? `<span class="strip-patch" title="${esc(patch.name)}">${esc(patch.name)}</span>` : '');
-    } else {
-      bankStripLabel.innerHTML =
-        `<span class="strip-bank">— Bank ${esc(banks[bankIndex].name)}</span>`;
-    }
-    // The honesty label rides along, so collapsing the region never hides the
-    // fact that this view is only as fresh as the last backup.
-    const asof = document.getElementById('bank-strip-asof');
-    if (asof) asof.textContent = asOfText();
-  }
-
-  // The two regions expand mutually exclusively: opening the Library
-  // collapses the bank rows to the strip; re-expanding the banks collapses
-  // the Library back to its header. View state, persisted across launches.
-  // The two trays trade places, and the point of animating it is that the
-  // player SEES there are two (Daniel, 2026-08-13: "it happens so fast that
-  // it's not clear what's going on"). One slides shut exactly as the other
-  // slides open, so the space is visibly handed over rather than repainted.
+  // THE FRESHNESS CAVEAT, on its own line above the slot rows.
   //
-  // Measure, switch, measure, animate between the two — the only way to tween
-  // a height that is `auto` at one end and driven by flex at the other. The
-  // animation never writes a style of its own (fill defaults to none), so the
-  // layout after it is whatever the CSS says, not whatever the animation left
-  // behind.
-  // 360ms, up from 260: at the shorter duration the handover still read as a
-  // jump rather than a movement (Daniel, 2026-08-13). One constant — nothing
-  // else needs to change to retune it.
-  const SWAP_MS = 360;
-  // The CLOSING tray leads; the opening one follows a beat later, so the eye
-  // sees space being given up and then taken, rather than two boxes moving as
-  // one block (Daniel, 2026-08-13).
-  const SWAP_STAGGER_MS = 110;
-  function animateSwap(apply) {
-    // #bank-region, not #bank-tray: the region contains the collapsed strip
-    // too, so the strip appearing or vanishing is inside the height being
-    // animated rather than a step change beside it.
-    const trays = [document.getElementById('bank-region'), libSection.querySelector('.fx-body')]
-      .filter(Boolean);
-    const reduced = window.matchMedia
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || !trays.length || !trays[0].animate) { apply(); return; }
-    const from = trays.map((el) => el.getBoundingClientRect().height);
-    apply();
-    const to = trays.map((el) => el.getBoundingClientRect().height);
-    trays.forEach((el, i) => {
-      if (Math.abs(from[i] - to[i]) < 1) return;
-      const closing = to[i] < from[i];
-      // Pin the box while it travels. The bank tray is `flex: 1 1 auto` when
-      // open, and flex-grow stretches a flex item to fill regardless of the
-      // height being animated on it — so the opening tray jumped to full size
-      // and sat out its own stagger (measured: 90% there at 60ms with a 110ms
-      // delay). `flex: none` makes height the thing that decides, for exactly
-      // as long as the animation owns it.
-      const prevFlex = el.style.flex;
-      el.style.flex = 'none';
-      const restore = () => { el.style.flex = prevFlex; };
-      const anim = el.animate(
-        [{ height: `${from[i]}px` }, { height: `${to[i]}px` }],
-        {
-          duration: SWAP_MS,
-          delay: closing ? 0 : SWAP_STAGGER_MS,
-          // Was cubic-bezier(.32,.72,0,1), which is 93% travelled by 90ms —
-          // nearly all the motion in the first quarter, so lengthening the
-          // duration only added a long slow tail nobody could see and it still
-          // read as a jump. This spends the time on the part of the move the
-          // eye is actually following.
-          easing: 'cubic-bezier(.4,0,.2,1)',
-          // Without this the delayed tray snaps to its FINAL height and sits
-          // there through the stagger, which is the jump we are removing.
-          fill: 'backwards',
-        }
-      );
-      anim.finished.then(restore, restore);
-    });
+  // It replaces the one-line summary strip the collapsed bank region used to
+  // show — bank, selected preset and this same label all on one line, where
+  // three unshrinkable items produced the "— Bank 3" overlap found on 14 Nov.
+  // With one list on screen there is nothing left to summarise: the rows are
+  // visible, so only the caveat needs saying.
+  //
+  // asOfText(), not a second copy of the sentence. It used to be built
+  // independently here and in the region header, which is two places for one
+  // rule to drift.
+  function updateFreshLine() {
+    const text = asOfText();
+    if (bankAsOf) {
+      bankAsOf.textContent = text;
+      // HIDDEN WHEN IT SAYS NOTHING, so it costs #fresh-line no gap. An
+      // empty span is still a flex item, and on Bank 1 — where the caveat is
+      // deliberately blank — that put 12px between the Bank 1 sentence and
+      // the right edge that the caveat does not have on banks 2-4.
+      bankAsOf.hidden = !text;
+    }
+    updateBank1Note();
   }
 
-  function setLibraryOpen(open, opts = {}) {
-    animateSwap(() => {
-      libSection.classList.toggle('collapsed', !open);
-      libRoot.classList.toggle('lib-open', open);
-    });
-    updateBankStrip();
-    localStorage.setItem(LIB_OPEN_KEY, open ? '1' : '0');
-    // THE THIRD PLACE THE SCREEN CHANGES. The two trays trade places without
-    // re-rendering either list, so nothing else here would re-ask whether the
-    // panel is describing something visible — and the answer changes, because
-    // one whole region has just been given away.
-    updatePanelReach();
-    // Never open below the fold.
-    if (open && opts.scroll !== false) libSection.scrollIntoView({ block: 'nearest' });
+  // WHAT BANK 1 IS, ON THE SAME LINE AS THE FRESHNESS CAVEAT
+  // (Daniel, 17 Nov 2026).
+  //
+  // IT MOVED OUT OF #foot-seven, where it spent one day. There it was at the
+  // bottom of the whole pane, two elements below the list, in 12px green
+  // sentence case (.foot-slot, color: var(--action-text)) — and DESIGN.md
+  // reserves green for things that DO something. This sentence does nothing;
+  // it is a footnote about the eight rows above it, which is exactly what the
+  // freshness caveat is, so it shares that line and that type.
+  //
+  // #foot-seven IS ONCE AGAIN AN ELEMENT WITH NO CONSUMER, and that is worth
+  // saying out loud rather than leaving for the next person to find: it is
+  // kept deliberately, because its own comment in index.html says it still
+  // has to hold "Save this bank as a setlist" when that lands. The JS
+  // reference to it is gone, so nothing reads as wired that is not.
+  //
+  // THE DESCRIPTION, NOT THE REFUSAL. SevenSavePlan.BANK1_FOOT is a second
+  // sentence from the same file, and the reason there are two is written
+  // beside them: a refusal answers "why did that not work" and belongs at
+  // the moment somebody tries, while this answers "what is this bank" and
+  // sits there whether anybody tries or not. Using BANK1_LOCKED here would
+  // tell a player looking at the factory presets that they cannot overwrite
+  // something they were not attempting to overwrite.
+  //
+  // THE CAPS ARE CSS. .fresh carries text-transform: uppercase, so the
+  // literal stays sentence case — the refusals read the same constant and
+  // 65a7969's tests assert it character for character.
+  //
+  // NO LOCK GLYPH (Daniel, 17 Nov 2026). It carried the Bank 1 tab's own
+  // LOCK for one revision, on the argument that the tab and this line should
+  // say one thing with one drawing. They still do — the TAB has the lock,
+  // and this line is the words. Two padlocks on screen at once, one in the
+  // tab strip and one directly under the rows it describes, is the same fact
+  // drawn twice; and a lock beside a line that only DESCRIBES the bank
+  // pushes it back towards reading as a refusal, which is the distinction
+  // BANK1_FOOT exists to hold apart from BANK1_LOCKED.
+  //
+  // IT FOLLOWS bankIsFactory RATHER THAN A LITERAL 1, so the one place that
+  // knows which bank is the factory's stays the one place that knows.
+  // ots-freshness.js already owns that question for the caveat beside it.
+  function updateBank1Note() {
+    if (!bank1Note) return;
+    const show = SevenOtsFreshness.bankIsFactory(bankIndex);
+    bank1Note.hidden = !show;
+    // textContent, NOT innerHTML, now that there is no glyph to inject. The
+    // previous version had to use innerHTML because LOCK is SVG markup; with
+    // the lock gone this is a string, and a string goes in as text.
+    bank1Note.textContent = show ? SevenSavePlan.BANK1_FOOT : '';
   }
-  libHead.addEventListener('click', (e) => {
-    if (e.target.closest('#library-reveal')) return; // button, not a toggle
-    setLibraryOpen(libSection.classList.contains('collapsed'));
-  });
-  bankStrip.addEventListener('click', () => setLibraryOpen(false));
-  // Clicking the expanded header closes this region, which — the two being
-  // mutually exclusive — means opening the Library. Same gesture the Library
-  // header has always had.
-  sevenHead.addEventListener('click', () => setLibraryOpen(true));
+
   // The result is returned but unused: SEVEN_NO_REVEAL makes it say whether it
   // opened Finder and where it would have gone, which is for tests. Nothing in
   // the UI changes either way.
-  libReveal.addEventListener('click', () => window.sevenAPI.library.reveal());
-
-  // Divider drag: sets the Library list height (--lib-split), persisted as a
-  // FRACTION of the region rather than pixels. A pixel split saved on a tall
-  // window left dead space under the list on a short one and clipped it on a
-  // taller one; a fraction scales with whatever window the app opens in.
-  let splitFraction = Number(localStorage.getItem(LIB_SPLIT_KEY)) || 0;
-  // Migrate the old pixel value: anything >= 1.5 was px, not a fraction.
-  if (splitFraction >= 1.5) {
-    splitFraction = libRoot.clientHeight ? splitFraction / libRoot.clientHeight : 0;
-    if (splitFraction > 0) localStorage.setItem(LIB_SPLIT_KEY, String(splitFraction));
-  }
-  splitFraction = splitFraction > 0.05 && splitFraction < 0.98 ? splitFraction : 0;
-
-  // No saved split means no cap at all — the list fills what the window gives.
-  function applySplit() {
-    if (!splitFraction) {
-      libRoot.style.removeProperty('--lib-split');
-      return;
-    }
-    const h = Math.round(libRoot.clientHeight * splitFraction);
-    // A split that has collapsed onto its own floor is not a choice anybody
-    // made — it is a fraction saved against a taller window, and honouring it
-    // caps the list at 80px in a column with hundreds to spare (Daniel,
-    // 2026-08-13: "setlist tray length is now truncated"). Below the floor the
-    // saved value carries no usable information, so the list fills instead.
-    // Proportional, not just the absolute floor: this fraction was saved
-    // against a different layout, and at ~15% of the column it caps the list
-    // at two rows inside hundreds of pixels of room. A split that small is a
-    // stale value rather than a preference — dragging the divider sets a real
-    // one again, and anything from a fifth of the column up is honoured.
-    if (h < Math.max(80, libRoot.clientHeight * 0.2)) {
-      libRoot.style.removeProperty('--lib-split');
-      return;
-    }
-    libRoot.style.setProperty('--lib-split', `${h}px`);
-  }
-  applySplit();
-  window.addEventListener('resize', applySplit);
-  splitDivider.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    const list = document.querySelector('#library-body .lib-list');
-    if (!list) return;
-    const startY = e.clientY;
-    const startH = list.getBoundingClientRect().height;
-    const onMove = (ev) => {
-      // Dragging down gives the bank region more room, the Library less.
-      const h = Math.max(80, Math.round(startH - (ev.clientY - startY)));
-      libRoot.style.setProperty('--lib-split', `${h}px`);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      const h = parseInt(libRoot.style.getPropertyValue('--lib-split'), 10);
-      const total = libRoot.clientHeight;
-      if (h >= 80 && total) {
-        splitFraction = h / total;
-        localStorage.setItem(LIB_SPLIT_KEY, String(splitFraction));
-      }
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+  // BY DELEGATION, because the button is rendered by the library view now and
+  // is destroyed and rebuilt on every render. A listener bound to the node
+  // itself would work exactly once — until the first re-render, which is the
+  // kind of break that looks like "the folder button stopped working
+  // sometimes".
+  libRoot.addEventListener('click', (e) => {
+    if (e.target.closest('[data-reveal]')) window.sevenAPI.library.reveal();
   });
 
-  // Default: banks expanded, Library collapsed; persisted view state wins.
-  setLibraryOpen(localStorage.getItem(LIB_OPEN_KEY) === '1', { scroll: false });
+  // WHICH TAB YOU WERE ON, restored at launch. What used to be here was the
+  // two-tray state: whether the Library was expanded, and the height you had
+  // dragged the divider to. Both are gone with the trays — there is one list
+  // on screen and nothing to split — so the only view state left to keep is
+  // which of the four tabs you had open.
+  //
+  // AFTER libView EXISTS. setView tells the component which of its three
+  // views to show, and `const libView` is in the temporal dead zone until its
+  // declaration above runs.
+  setView(view, { quiet: true });
   refreshLibrary();
 
   // THE DEMO PATCHES 1.0 SHIPPED BY MISTAKE. The main process removes them
@@ -3889,7 +4202,7 @@
       if (existing) {
         console.warn('[seven] Sounds modal asked to open while already open — focusing the existing one');
         const focusable = existing.querySelector('.seven-modal-ok, .seven-modal-cancel, button');
-        if (focusable) focusable.focus();
+        if (focusable) focusable.focus({ focusVisible: false });
         return;
       }
       // The header IS the answer at a glance: how many sounds this instrument
@@ -4104,7 +4417,24 @@
         hideToast(); // nothing is in progress once the instrument is gone
       }
       connBtn.disabled = s.state === 'connecting';
-      backupBtn.hidden = s.state !== 'connected';
+      // DISABLED, NOT HIDDEN (Daniel, 18 Nov 2026). It read
+      // `backupBtn.hidden = s.state !== 'connected'`.
+      //
+      // TWO REASONS, and the first is the one that applies to the whole pane.
+      // The button lives in #fresh-line now, beside the freshness caveat, so
+      // hiding it changed that line's layout between connected and
+      // disconnected — the same jumpiness taken out of everything else here.
+      // And a control that vanishes cannot teach anyone it exists: somebody
+      // who has never connected a Seven sees no mention of backing one up.
+      //
+      // EVERY OTHER STATE IS UNTOUCHED. The label still swaps to "Cancel
+      // backup" and "Cancelling…" while a run is in flight, and the branches
+      // that set those are further down and do not look at this line — which
+      // is why `disabled` is set here rather than the label: a disabled
+      // button mid-run would be a different bug, and a run cannot start
+      // without a connection in the first place.
+      backupBtn.hidden = false;
+      backupBtn.disabled = s.state !== 'connected';
       // The write gate: shown whenever the instrument's parameter table did not
       // match the one this build knows. Backup stays offered — reads are the
       // half that is still safe, and on a unit like this it is the half that
@@ -4184,6 +4514,17 @@
     let backupModal = null;
     let backupGrid = null;
     let backupClosing = false;
+    // WHICH SLOTS THIS RUN HAS REACHED, as slot indices rather than a count
+    // (29 Nov 2026). The grid used to be painted from `n - 1` read as a
+    // count, which is only the same thing while the run walks 0..31 with no
+    // skips — see the note above `paintBackup`. THE RUNNER DID NOT CHANGE for
+    // this: the progress event already carries `n`, which is `slot + 1`, so
+    // the set is accumulated here from events the renderer was already
+    // receiving.
+    let backupReached = new Set();
+    // The last slot the run STARTED, kept so the final paint can tell an
+    // aborted slot from a finished one without counting anything.
+    let backupCurrent = null;
 
     const openBackupProgress = () => {
       backupClosing = false;
@@ -4206,7 +4547,9 @@
       });
       backupModal = m;
       backupGrid = m.body.querySelector('.bk-grid');
-      SevenModalPanel.paintBackup(backupGrid, { saved: 0, current: null });
+      backupReached = new Set();
+      backupCurrent = null;
+      SevenModalPanel.paintBackup(backupGrid, { done: backupReached, current: null });
 
       // EVERY WAY OUT OF THIS DIALOG MEANS THE SAME THING, so they all do it.
       // Escape, the corner X and the backdrop all settle the action as false,
@@ -4233,10 +4576,15 @@
 
     const showBackupProgress = (ev) => {
       if (!backupModal) return;
-      // `n` slots have been reached, `n - 1` of them finished. The count says
-      // the same number the lit buttons do, so the picture and the line can
-      // never disagree about how far the run is.
-      SevenModalPanel.paintBackup(backupGrid, { saved: ev.n - 1, current: ev.n - 1 });
+      // `ev.n` is `slot + 1`, so this slot is `ev.n - 1`. It joins the reached
+      // set AND is the one in hand: a lit button means the run REACHED that
+      // slot, which is true the moment the read starts, and the cap says
+      // which one is being read. DARK NEVER MEANS DONE.
+      backupCurrent = ev.n - 1;
+      backupReached.add(backupCurrent);
+      SevenModalPanel.paintBackup(backupGrid, {
+        done: backupReached, current: backupCurrent,
+      });
       const where = backupModal.body.querySelector('.bk-where');
       const name = backupModal.body.querySelector('.bk-name');
       const count = backupModal.body.querySelector('.bk-count');
@@ -4265,14 +4613,28 @@
       // `ev.slots` is what the runner actually finished. On an abort that is
       // fewer than were lit — the slot in flight was lit and never saved — so
       // its light goes out here. Correct, and the connection row says why.
-      SevenModalPanel.paintBackup(grid, { saved: ev.slots || 0, current: null });
+      //
+      // WHICH SLOT GOES DARK IS NOW ANSWERED BY INDEX, NOT BY ARITHMETIC. The
+      // two numbers compared here are both COUNTS — how many the runner
+      // finished against how many we watched it start — and the thing removed
+      // is the slot we know it was on. Nothing indexes a slot by a count.
+      //
+      // `ev.ok` CANNOT STAND IN FOR THIS, which is why the comparison is
+      // worth its three lines: a CANCEL finishes the slot in hand (the
+      // runner's Cancel is the safe one) while a 1500ms timeout does not, so
+      // "did the last slot finish" is not the same question as "did the run
+      // succeed".
+      if ((ev.slots || 0) < backupReached.size && backupCurrent != null) {
+        backupReached.delete(backupCurrent);
+      }
+      SevenModalPanel.paintBackup(grid, { done: backupReached, current: null });
       await new Promise((r) => setTimeout(r, FINAL_LIGHT_MS));
       m.close();
     };
 
     const showBackupDone = async (ev) => {
       backupRunning = false;
-      backupBtn.textContent = 'Back up instrument';
+      backupBtn.textContent = 'Back up Seven';
       connBtn.disabled = false;
       await finishBackupProgress(ev);
       if (!ev.ok) {
@@ -4286,6 +4648,16 @@
       connText.textContent = ev.cancelled
         ? `Backup cancelled at ${ev.slots}/32 — ${counts} · ${where}`
         : `Backed up 32/32 in ${fmtElapsed(ev.durationMs)} — ${counts} · ${where}`;
+      // A FINISHED RUN LANDS ON BACKUPS, and the new row arrives there
+      // (Daniel, 16 Nov 2026). ALREADY BEING THERE IS NOT A SPECIAL CASE —
+      // setView is idempotent, so this is one line rather than a branch, and
+      // the arrival happens either way because it is driven by the row's key
+      // being new to the list rather than by the tab changing.
+      //
+      // BEFORE refreshLibrary, so the list renders once with the new run in
+      // it rather than rendering the old set and then again — which would
+      // show the arrival flare on rows that were already there.
+      setView('backups');
       refreshLibrary();
       // Say it plainly, not only in the connection row. A backup is the thing
       // this app exists for, and it finishing deserves more than a line of
@@ -4315,12 +4687,12 @@
       if (!ev.cancelled) await maybeAsk();
     };
 
-    backupBtn.addEventListener('click', async () => {
-      if (backupRunning) {
-        await window.sevenAPI.midi.cancelBackup();
-        backupBtn.textContent = 'Cancelling…';
-        return;
-      }
+    // THE ONE WAY TO READ 32 SLOTS. Extracted from the button's own listener
+    // on 16 Nov 2026 so the stale-backup offer can call it rather than
+    // growing a second path: the confirm dialog, the session end, the plan,
+    // the progress grid and the Cancel state are all here, and a copy of them
+    // would be five things to keep in step instead of none.
+    async function startBackupRun() {
       // End any live session FIRST, and let its recall land. A backup recalls
       // each slot and reads the edit buffer — so if something is auditioning
       // when the run reaches that slot, the buffer's contents get written down
@@ -4350,6 +4722,97 @@
         connText.textContent = 'Backing up… starting';
         openBackupProgress();
       }
+    }
+
+    // ---- THE STALE-BACKUP OFFER ------------------------------------------
+    //
+    // A full read of 32 slots is 45-50 seconds. Far too long to do on every
+    // launch, and it is the same operation the "Back up Seven" button
+    // already performs — so the app OFFERS it rather than doing it.
+    // (It is not in the toolbar any more either: it sits in the freshness
+    // line under the Seven tab's rows.)
+    //
+    // IT NEVER BLOCKS THE BOOT. It is not awaited by anything on the startup
+    // path and it appears AFTER the app is up, over a window the player can
+    // already use. Declining costs one click and nothing else; accepting runs
+    // the ordinary backup, with its own confirm and its own progress grid.
+    //
+    // ONCE PER SESSION, WHATEVER THE ANSWER. The flag is set before the
+    // dialog opens, not after it is answered: set afterwards, a second
+    // trigger arriving while the first dialog was still on screen would open
+    // a second one. There is no "don't ask again" box — once a session is
+    // already the whole rule, and a checkbox would be a second mechanism for
+    // a promise the first one keeps (Daniel, 16 Nov 2026).
+    let backupOfferMade = false;
+    async function maybeOfferStaleBackup() {
+      if (backupOfferMade) return false;
+      backupOfferMade = true;
+      if (backupRunning) return false;
+      // A BACKUP NEEDS THE INSTRUMENT. The loader only appears when there is
+      // one to read, but a connect can still fail, and offering to back up
+      // something that is not answering would be an offer the app cannot
+      // keep.
+      if (!connRow.classList.contains('connected')) return false;
+      // THE THRESHOLD, with a development override. Read at CALL time rather
+      // than at startup, so window.__SEVEN_ENV is already there — the harness
+      // injects it on did-finish-load, which is long before this fires. (The
+      // boot loader's own flag could not use this seam for exactly that
+      // reason and goes through preload instead.)
+      //
+      // It exists because the alternative way to reach this path in a test is
+      // to wait two weeks. Absent, the named default stands.
+      const envDays = Number((window.__SEVEN_ENV || {}).SEVEN_BACKUP_STALE_DAYS);
+      const days = Number.isFinite(envDays) && envDays >= 0
+        ? envDays : SevenOtsFreshness.BACKUP_STALE_DAYS;
+      if (!SevenOtsFreshness.backupIsStale({ asOf: banksAsOf, now: new Date(), days })) {
+        return false;
+      }
+      // THE NUMBER IS LIVE. Built from the same ago() every dated row in the
+      // app uses, so this sentence cannot drift from the one under the slot
+      // list — and cannot say "1 days ago", because ago() answers "yesterday"
+      // there. At exactly the threshold it reads "2 weeks ago".
+      const age = SevenLibraryView.ago(banksAsOf);
+      if (!age) return false;
+      const go = await SevenModal.confirm({
+        title: `Your last backup was ${age}. Back up the Seven now?`,
+        confirmLabel: 'Back up now',
+        // "Continue", not "Not now" or "Skip": declining is not a deferral,
+        // it is carrying on with what you opened the app to do.
+        //
+        // IT IS THE DENY SLOT, NOT THE CANCEL ONE, and the difference is not
+        // cosmetic: `cancelLabel` does not draw a button at all — it names
+        // the corner X (modal.js, shell()). Daniel's layout is two buttons
+        // side by side, and `denyLabel` is the one that renders a second
+        // button. Both resolve false, so the branch below is unchanged.
+        // cancelLabel carries the same word so the X means the same thing.
+        denyLabel: 'Continue',
+        cancelLabel: 'Continue',
+        // ENTER MUST NOT START A 50-SECOND READ. Without this, Enter resolves
+        // true wherever focus is — and this dialog arrives unbidden, over an
+        // app somebody was about to use, which is exactly when a stray
+        // keypress happens. Focus starts on the way out instead.
+        defaultDeny: true,
+        tone: 'is-announce',
+      });
+      if (go) await startBackupRun();
+      return true;
+    }
+
+    // NOT AWAITED, which is the never-blocks rule written as code. The boot
+    // path dispatches and carries on; whether this opens a dialog, and what
+    // the player does with it, cannot hold anything up.
+    document.addEventListener('seven-boot-settled', () => { maybeOfferStaleBackup(); });
+
+    backupBtn.addEventListener('click', async () => {
+      // CANCELLING STAYS ON THE BUTTON. It is what the button means while a
+      // run is going, and nothing else offers it — the stale-backup offer
+      // starts runs, it does not stop them.
+      if (backupRunning) {
+        await window.sevenAPI.midi.cancelBackup();
+        backupBtn.textContent = 'Cancelling…';
+        return;
+      }
+      await startBackupRun();
     });
 
     connBtn.addEventListener('click', async () => {
@@ -4376,6 +4839,189 @@
     let autoConnectSuspended = false;
     let lastPresence = false;
     let failedWhilePresent = false;
+
+    // ---- THE BOOT LOADER ----------------------------------------------------
+    //
+    // Launching with a Seven attached shows a blank window while the app reads
+    // the instrument, and that read is a MEASURED median of 2072ms. The mark
+    // warms up like a bulb for exactly as long as the read takes; index.html
+    // carries the whole animation and every rule behind it.
+    //
+    // THIS HALF DOES THREE THINGS AND NOTHING ELSE: show it when a read is
+    // about to start, light it when the read lands, and take it away. The
+    // timing of the climb is not decided here — that is the point of the
+    // design, and a JS timer driving brightness would be the thing it avoids.
+    //
+    // ONCE PER SESSION. It is a BOOT loader: a reconnect three seconds later,
+    // or after a cable is replugged, must not black out an app somebody is
+    // already using.
+    let bootLoaderUsed = false;
+    let bootStatusTimer = null;
+    const bootEl = () => document.getElementById('boot-loader');
+    const bootMark = () => document.getElementById('boot-mark');
+    const bootStatus = () => document.getElementById('boot-status');
+
+    // THE STATUS LINE ONLY APPEARS IF SOMETHING IS WRONG.
+    //
+    // A normal boot says nothing: the mark warming up already says the app is
+    // busy, and a line repeating it is noise in a moment that lasts three
+    // seconds. The line is for the case where the warm-up stops being
+    // reassuring — a cable half in, the instrument switched off — and then it
+    // says what is being waited on.
+    //
+    // 4000ms, CHOSEN FROM THE MEASUREMENTS AND NOT ROUNDED TO TASTE. Six cold
+    // boots with the Seven attached read 2634, 2642, 2958, 2967, 2975 and
+    // 3007ms, so the slow end of a NORMAL boot is just over three seconds.
+    // 4000 sits a third above that: far enough that a healthy launch never
+    // trips it, including on a unit with more expansions installed (the sound
+    // table is read per id, so it grows with them) or a machine under load,
+    // and close enough that somebody staring at a wrong-looking screen is
+    // told within a second or so of starting to wonder.
+    //
+    // The override is the test seam, the same one the harness uses to hand
+    // SEVEN_-prefixed flags to the renderer. Without it the late path could
+    // only be reached by breaking a cable by hand.
+    // It comes through PRELOAD, not window.__SEVEN_ENV: the harness injects
+    // that on did-finish-load, which is after this file has run and — measured
+    // — after the loader has already set its timers. Preload is the only seam
+    // that runs first.
+    const BOOT_STATUS_AFTER_MS = (() => {
+      const override = window.sevenAPI.bootStatusAfterMs
+        && window.sevenAPI.bootStatusAfterMs();
+      return typeof override === 'number' ? override : 4000;
+    })();
+
+    function showBootLoader() {
+      const el = bootEl();
+      const mark = bootMark();
+      if (!el || !mark || bootLoaderUsed) return false;
+      bootLoaderUsed = true;
+      // The same artwork the header inlines. Never an <img>: the paths are
+      // `fill="currentColor"` and an <img> is its own document.
+      mark.innerHTML = window.sevenAPI.getLogoSvg();
+      mark.classList.add('is-warming');
+      // Nothing is said yet. If the read runs long the line arrives on its
+      // own; the class is what fades it in, so it does not snap on.
+      clearTimeout(bootStatusTimer);
+      bootStatusTimer = setTimeout(() => {
+        const st = bootStatus();
+        const m = bootMark();
+        // Only while still reading. A landing that beat the timer by a
+        // millisecond must not be followed by a line saying it is waiting.
+        if (!st || !m || m.classList.contains('is-lit')) return;
+        st.textContent = 'Reading the instrument…';
+        st.classList.add('is-late');
+      }, BOOT_STATUS_AFTER_MS);
+      el.hidden = false;
+      return true;
+    }
+
+    // THE MARK FLIES TO WHERE THE LOGO LIVES AND BECOMES IT.
+    //
+    // FLIP: the nav logo is already in the DOM behind the overlay, so its
+    // final rect is measured and inverted onto the loader's mark, then played
+    // back to identity. Both are the same inlined artwork, so nothing is
+    // matched by hand. Transform only — width/height/top/left are layout and
+    // would leave the compositor.
+    //
+    // THE HANDOFF IS THE WHOLE PROBLEM. One frame with neither mark visible
+    // is a flash; one frame with both is a double image. The guarantee is
+    // that the two mutations happen in ONE SYNCHRONOUS BLOCK — the browser
+    // cannot paint between two statements in the same task, so revealing the
+    // nav ink and hiding the overlay in adjacent lines is the same frame by
+    // construction. It is not a timing coincidence and no delay is tuned.
+    //
+    // The nav ink is hidden for the whole flight rather than at the end, so
+    // there is never a moment where both exist on screen.
+    function flyBootLoaderToNav() {
+      const el = bootEl();
+      const mark = bootMark();
+      const navInk = document.querySelector('.top-logo .top-logo-ink');
+      const navSvg = navInk && navInk.querySelector('svg');
+      const markSvg = mark && mark.querySelector('svg');
+      const navTab = document.querySelector('.top-logo');
+
+      // THE SAME END STATE EITHER WAY. No nav logo to fly to, or the player
+      // asked for less motion: the loader simply goes.
+      // Asked of src/view-anim.js, which is the app's one answer to this
+      // question — app.js and library-view.js each carried their own copy of
+      // the expression until 18 Nov 2026.
+      const reduced = SevenViewAnim.reducedMotion();
+      const finish = () => {
+        if (navInk) navInk.style.visibility = '';   // reveal the nav mark …
+        const node = bootEl();
+        if (node) { node.hidden = true; node.classList.remove('is-flying'); }  // … and drop the loader, same frame
+        if (markSvg) { markSvg.style.transition = ''; markSvg.style.transform = ''; markSvg.style.transformOrigin = ''; }
+        if (mark) mark.classList.remove('is-flying', 'to-resting');
+        // THE APP IS NOW USABLE. Announced rather than called directly: what
+        // listens for it is the stale-backup offer, which lives with the
+        // backup code it reuses and not with the loader. An event keeps the
+        // loader ignorant of what comes after it, which is why it can be read
+        // on its own.
+        //
+        // Dispatched AFTER the overlay is gone, so anything it opens appears
+        // over a window the player can already use — the offer must never be
+        // a gate on the boot.
+        document.dispatchEvent(new CustomEvent('seven-boot-settled'));
+      };
+      if (!el || el.hidden) return;
+      if (!navSvg || !markSvg || reduced) return finish();
+
+      const from = markSvg.getBoundingClientRect();
+      const to = navSvg.getBoundingClientRect();
+      if (!from.width || !to.width) return finish();
+      const scale = to.width / from.width;
+
+      // The nav logo is lit only while the Seven tab is selected, and the app
+      // opens on whichever tab it was left on. Arriving at the wrong
+      // brightness and correcting afterwards would be a second movement.
+      const lands = navTab && navTab.getAttribute('aria-selected') === 'true';
+
+      navInk.style.visibility = 'hidden';
+      markSvg.style.transformOrigin = 'top left';
+      void markSvg.offsetWidth;                       // settle the origin before animating
+      mark.classList.add('is-flying');
+      if (!lands) mark.classList.add('to-resting');
+      el.classList.add('is-flying');
+      markSvg.style.transform =
+        `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scale})`;
+
+      // transitionend is the signal; the timeout is the guarantee. A dropped
+      // transition (a backgrounded window will do it) must not leave the app
+      // under a sheet it cannot click.
+      let done = false;
+      const land = () => { if (done) return; done = true; finish(); };
+      markSvg.addEventListener('transitionend', (e) => {
+        if (e.propertyName === 'transform') land();
+      }, { once: true });
+      setTimeout(land, 700);
+    }
+
+    // Lands the mark on full and then removes the overlay. Called on BOTH
+    // outcomes — a read that fails still has to give the window back, or a
+    // failure to connect would leave a bulb warming over a dead app forever.
+    function landBootLoader(status) {
+      const el = bootEl();
+      const mark = bootMark();
+      if (!el || el.hidden) return;
+      if (mark) mark.classList.add('is-lit');
+      // NOTHING IS SAID ON THE WAY OUT. This used to read "Crumar Seven · 27
+      // sounds" — which the toolbar already says, better and permanently, as
+      // "Pronto · CRUMAR SEVEN 1.37". The loader was repeating it for a
+      // fraction of a second before the flight took it away, so there was
+      // nothing worth reading in that moment (Daniel, 16 Nov 2026). Nothing
+      // replaces it.
+      //
+      // And the late line is cancelled wherever it is: a read that resolves
+      // at 3.9 seconds must not be followed at 4.0 by a line saying it is
+      // still waiting.
+      clearTimeout(bootStatusTimer);
+      const st = bootStatus();
+      if (st) { st.textContent = ''; st.classList.remove('is-late'); }
+      // Long enough for the landing to be seen as a landing (the mark takes
+      // 400ms to reach full), then it flies into the nav.
+      setTimeout(flyBootLoaderToNav, 560);
+    }
 
     async function autoConnectTick() {
       if (connRow.classList.contains('connecting')) return;
@@ -4405,9 +5051,16 @@
       const justAppeared = !lastPresence;
       lastPresence = true;
       if (failedWhilePresent && !justAppeared) return;
+      // ONLY WHEN THERE IS SOMETHING TO READ. Everything above has already
+      // established that: `present` is true, nothing is connected yet, and a
+      // connect is about to run. With no instrument this line is never
+      // reached, so there is no loader over an empty library.
+      const showing = showBootLoader();
       try {
-        await window.sevenAPI.midi.connect();
+        const status = await window.sevenAPI.midi.connect();
+        if (showing) landBootLoader(status);
       } catch (err) {
+        if (showing) landBootLoader(null);
         failedWhilePresent = true;
         showStatus({ state: 'disconnected' }, err.message.replace(/^.*Error: /, ''));
       }
@@ -4511,6 +5164,44 @@
         if (transferStored) transferStored(ev);
       }
       else if (ev.type === 'panel-cc') {
+        // THE EXPRESSION PEDAL'S OWN POSITION (Daniel, 18 Nov 2026).
+        //
+        // Measured on hardware: the Seven sends CC 11 — the MIDI Expression
+        // Controller — as the pedal moves, carrying its RAW position 0..127
+        // regardless of exp_mn/exp_mx. The destination parameter is NOT
+        // modulated, so there is no read that says what the pedal is doing;
+        // this is the only signal there is. See docs/DEVICE.md.
+        //
+        // IT MARKS THE PEDAL'S OWN RANGE BAR AND NOTHING ELSE. Putting a mark
+        // on the DESTINATION parameter's bar would mean interpolating between
+        // the range ends, and that interpolation is a model of the
+        // instrument's behaviour that cannot be checked from this side of the
+        // cable. Here the mark is the pedal's position on a track that is
+        // already 0..127, so no inference is made at all.
+        if (ev.cc === PEDAL_CC) {
+          // THE FIRST MESSAGE IS THE ONE THAT RENDERS. The span is drawn by
+          // renderRangeRow, and only when `pedalPos` is not null — so while
+          // the position is unknown there is no node, and nothing to move.
+          // Suppressing the render on every message (below) therefore left the
+          // mark unable to be BORN: measured on hardware 18 Nov 2026, 95
+          // messages arrived and no mark was ever drawn.
+          //
+          // The alternative was building the node here, which would put the
+          // mark's markup in two places and let them drift. One render on the
+          // transition from unknown keeps it in exactly one.
+          const wasUnknown = pedalPos == null;
+          pedalPos = ev.value;
+          // NOT A RE-RENDER, for every message after the first. A slow sweep
+          // is ~140 of them, and rebuilding the detail pane for each would be
+          // 140 full renders — and would fight the scroll position the pane
+          // works to preserve. The marks are moved in place; the next ordinary
+          // render picks the value up from `view`.
+          //
+          // movePedalMark answers whether the drawing is CORRECT, so the only
+          // renders here are the first message of the session and the moments
+          // the pedal's assignment has changed out from under the marks.
+          if (wasUnknown || !movePedalMark()) renderDetail();
+        }
         audition.onPanelCc(ev.cc);
       } else if (ev.type === 'program-change' && !backupRunning) {
         // A recall replaces the edit buffer wholesale, so anything we were

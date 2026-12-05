@@ -15,14 +15,20 @@
 // the patch stays in the Seven's buffer and stays audible, and the columns go
 // on REPORTING what is live. Dimmed does not mean frozen; it means you cannot
 // drive it from here. The half of that which needs an instrument is in
-// panel-cc-follow.js and skips without one; the half that does not is here.
+// hands-on-panel-cc-follow.js and skips without one; the half that does not is here.
 (async () => {
   const cols = () => ui.$('#detail .detail-cols');
   const dimmed = () => !!cols() && cols().classList.contains('out-of-view');
   const overlay = () => ui.$('#detail .panel-reach');
-  const tab = async (name, label) => {
-    ui.click(await ui.waitEl(`.seg-btn[data-tab="${name}"]`, `the ${label} tab`), label);
-    await ui.sleep(600);
+  // THE NUDGE IS 600ms x 3 = 1800ms FROM THE MOMENT THE STATE IS ENTERED, and
+  // this scenario asserts it is still running. ui.selectTab already waits for
+  // the tab to take and settles for 250ms, so the 600ms that used to follow a
+  // raw segment click now pushes the check past the end of the animation —
+  // green or red by stopwatch rather than by behaviour. Kept short on purpose:
+  // what follows is time-critical.
+  const tab = async (name) => {
+    await ui.selectTab(name);
+    await ui.sleep(120);
   };
 
   await ui.openLibrary();
@@ -108,7 +114,7 @@
   // from here. Proven by making it repaint — a bank tab is a render of the
   // whole panel — and checking the parameter rows are NEW NODES afterwards
   // rather than a frozen picture. That a live value from the instrument
-  // arrives this way needs the cable and is asserted in panel-cc-follow.js.
+  // arrives this way needs the cable and is asserted in hands-on-panel-cc-follow.js.
   // A repaint, forced without changing what is selected: a bank tab is a
   // render of the whole panel. The tray has to be closed for one to be
   // reachable — with the library open, "On the Seven" is a collapsed strip.
@@ -140,9 +146,9 @@
   ui.check(!overlay(), 'and the overlay goes');
 
   // ── SEARCH IT OUT OF THE LIST, then clear ──────────────────────────────
-  // The field is behind a button until it is asked for.
-  const opener = ui.$('#library [data-search-open]');
-  if (opener) { ui.click(opener, 'the search control'); await ui.sleep(400); }
+  // The field is always on screen (2026-11-15) — it used to be behind a
+  // magnifier that had to be clicked first, and that disclosure is gone, so
+  // there is nothing to open before typing.
   const search = ui.$('#library .lib-search');
   ui.check(!!search, 'there is a search field');
   if (search) {

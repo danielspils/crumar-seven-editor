@@ -12,7 +12,13 @@
 // source-wiring.test.js holds the always-on half of this (no instrument
 // needed, runs in CI); this half proves the gesture actually works.
 (async () => {
-  if (!(await ui.requireDevice())) return;
+  // THE SKIP IS RETURNED, NOT IMPLIED BY A BARE `return`. requireDevice()
+  // waits through waitFor, and waitFor records `check(false, 'timed out after
+  // 20000ms waiting for the Seven to connect')` when it gives up. A scenario
+  // that returns a skip has that failure superseded; one that returns bare
+  // keeps it, and reports a RED about a connection timeout on a machine that
+  // simply has no Seven. Two of 28 device scenarios did this.
+  if (!(await ui.requireDevice())) return { skipped: 'no instrument attached' };
 
   const onDisk = async (file) => {
     const lib = await window.sevenAPI.library.list();
@@ -50,8 +56,7 @@
 
   for (const tab of ['patches', 'backups']) {
     await ui.openLibrary();
-    const seg = await ui.waitEl(`.seg-btn[data-tab="${tab}"]`, `the ${tab} tab`);
-    ui.click(seg, `the ${tab} tab`);
+    await ui.selectTab(tab);
     await ui.sleep(700);
 
     // BACKUPS IS TWO LEVELS. It lists backup SETLISTS ("24 August Backup, 32
@@ -95,37 +100,68 @@
     if (!ui.check(!!car, `the carousel renders in ${tab} with no preset selected`)) {
       await ui.closeLibrary(); continue;
     }
-    const hero = ui.$('[data-carousel] .is-hero');
-    const box = hero && hero.getBoundingClientRect();
+    // THE DEPTH STACK, SINCE 18 Nov 2026. This drove the side-peek wheel:
+    // it dispatched a pointermove to OPEN the wheel, clicked a `.is-peek`
+    // face to turn it, then clicked `.is-hero` to choose. All three are gone
+    // — there is no open state, the cards take no pointer events, and the
+    // chevrons are the only hit targets — so the gesture is rewritten rather
+    // than the selectors renamed. What it asserts is unchanged: turning
+    // centres something different, choosing raises no refusal, and NOTHING
+    // IS WRITTEN TO DISK by either.
+    const front = ui.$('[data-carousel] .is-front');
+    const box = front && front.getBoundingClientRect();
     ui.check(!!box && box.width > 0 && box.height > 0,
-      `and its centre is clickable in ${tab} (${box ? Math.round(box.width) : 0}px)`);
+      `and the front card is drawn in ${tab} (${box ? Math.round(box.width) : 0}px)`);
 
     const file = (ui.$('[data-file]') && ui.$('[data-file]').dataset.file) || row.dataset.file;
     const before = await onDisk(file);
-    const wasCentred = hero.dataset.carName;
+    const wasCentred = front.dataset.carName;
 
-    // OPEN THE WHEEL FIRST. At rest it is one picture; the neighbours only
-    // come out from under the centre when the pointer is over it, so a click
-    // aimed at a peek face while it is closed lands on whatever is on top.
-    // This is the real gesture, not a shortcut around it.
-    const r = car.getBoundingClientRect();
-    document.dispatchEvent(new PointerEvent('pointermove', {
-      clientX: Math.round(r.left + r.width / 2),
-      clientY: Math.round(r.top + r.height / 2),
-      bubbles: true,
-    }));
-    await ui.sleep(600);
-    ui.check(car.classList.contains('is-open'), `the wheel opens on hover in ${tab}`);
-
-    // TURN IT, then CHOOSE the centre.
-    const peek = ui.$('[data-carousel] .is-peek');
-    if (!ui.check(!!peek, `the wheel turns in ${tab}`)) { await ui.closeLibrary(); continue; }
-    peek.click();   // .click() not ui.click(): the faces overlap by design
+    // TURN IT with the chevron, which is the whole control now.
+    const step = ui.$('[data-carousel] [data-car-step="1"]');
+    if (!ui.check(!!step, `the stack has a next chevron in ${tab}`)) {
+      await ui.closeLibrary(); continue;
+    }
+    ui.click(step, 'the next chevron');
     await ui.sleep(1300);
-    const nowCentred = ui.$('[data-carousel] .is-hero').dataset.carName;
-    ui.check(nowCentred !== wasCentred, `turning centres a different instrument in ${tab}`);
+    const nowCentred = ui.$('[data-carousel] .is-front').dataset.carName;
+    ui.check(nowCentred !== wasCentred, `stepping centres a different instrument in ${tab}`);
 
-    ui.$('[data-carousel] .is-hero').click();   // the choice
+    // CHOOSE IT BY PRESSING THE CARD, which is the whole control since
+    // 18 Nov 2026. This read `ui.$('[data-carousel] [data-car-select]')` and
+    // went red in that day's device pass: the Select button went with the
+    // side-peek wheel, and the rewrite that moved the TURN onto the chevrons
+    // left the PICK still looking for it.
+    //
+    // THE COST WAS NOT THE RED. Everything below here is this scenario's
+    // actual claim — choosing raises no refusal, and the patch file is
+    // UNCHANGED on disk, which is the guarantee that broke on 12 Aug when
+    // choosing an instrument silently renamed five patches. The missing
+    // element hit a `continue`, so that claim went untested while the suite
+    // reported one red check about a button.
+    //
+    // THE CHIP IS THE AFFORDANCE AND THE CARD IS THE TARGET. Both are
+    // asserted, because they are separate promises: .car-load only renders
+    // when the front card differs and the stack is verified (renderer.js),
+    // while the press itself lands on .is-front — `.car-load` is
+    // pointer-events: none so there is no edge where the click hits a label
+    // that does nothing.
+    const chip = ui.$('[data-carousel] .car-load');
+    ui.check(!!chip, `the Load chip appears once the stack has moved in ${tab}`);
+
+    const live = ui.$('[data-carousel] .car-face.is-front');
+    if (!ui.check(!!live && !!live.isConnected,
+      `the front card is there to be pressed in ${tab}`)) {
+      await ui.closeLibrary(); continue;
+    }
+    // AND A REAL PRESS WOULD REACH IT. ui.click dispatches straight at the
+    // node, which ignores pointer-events entirely — so without this the
+    // scenario would keep passing if the card became unclickable for a
+    // player. The CSS gates this on `.has-moved:not(.is-unverified)`.
+    const pe = getComputedStyle(live).pointerEvents;
+    ui.check(pe === 'auto',
+      `and a real press would land on it in ${tab} (pointer-events: ${pe || 'DETACHED'})`);
+    ui.click(live, 'the front card');
     await ui.sleep(2800);
     // SAY WHAT WAS RAISED. "choosing raised no refusal in backups" named the
     // expectation and not the thing on screen, so a real failure here arrived

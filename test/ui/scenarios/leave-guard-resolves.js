@@ -111,12 +111,51 @@
       { timeout: 20000, what: `the "Saved to Patches" confirmation (${what})` }
     );
     if (!up) return false;
-    const cards = overlays().map((o) => titleOf(o.querySelector('.seven-modal')));
-    ui.note(`${what} — dialogs on screen: ${cards.join(' | ')}`);
+    // ON SCREEN MEANS REACHABLE, NOT PRESENT IN THE DOM (18 Nov 2026).
+    //
+    // This counted `.seven-modal-overlay` nodes and went red three times in
+    // that day's device pass — 3, 2, 3 where it wanted 1. The cause is that
+    // dismissal stopped being synchronous when the modals got their leave
+    // animation: SevenViewAnim.modalLeave sets pointer-events: none, adds
+    // .is-leaving, and unmounts the node on animationend with a
+    // LEAVE_MS + 120 = 290ms timer behind it. A dialog the player can no
+    // longer see or touch is still a node for a third of a second.
+    //
+    // SO IT ASKS WHAT THE ASSERTION ALWAYS MEANT: how many dialogs can the
+    // player reach. Each overlay is reported with its state so a future
+    // failure says which kind it is, rather than leaving the next reader to
+    // re-derive this.
+    const all = overlays().map((o) => ({
+      title: titleOf(o.querySelector('.seven-modal')),
+      leaving: o.classList.contains('is-leaving'),
+      pe: getComputedStyle(o).pointerEvents,
+    }));
+    for (const o of all) {
+      ui.note(`${what} — overlay "${o.title}" · ${o.leaving ? 'LEAVING' : 'live'}`
+        + ` · pointer-events ${o.pe}`);
+    }
+    const cards = all.filter((o) => !o.leaving && o.pe !== 'none').map((o) => o.title);
+    ui.note(`${what} — reachable: ${cards.join(' | ') || 'none'}`
+      + ` (${all.length - cards.length} fading out)`);
     ui.check(cards.length === 1,
-      `${what}: the confirmation is the only dialog on screen (${cards.length})`);
+      `${what}: the confirmation is the only dialog the player can reach (${cards.length})`);
     ui.check(!cards.some((t) => /unsaved changes/i.test(t)),
       `${what}: nothing is asking about unsaved changes behind it`);
+
+    // AND THE FADING ONES ACTUALLY GO. Filtering them out of the count above
+    // and stopping there would weaken this scenario's claim — "the guard
+    // resolves and does not linger" — into a claim about whatever happened to
+    // be interactive at one instant. A modal that fades and never unmounts is
+    // the precise bug modalLeave's timer fallback exists for, and nothing
+    // tested it until now.
+    if (all.length > cards.length) {
+      const gone = await ui.waitFor(
+        () => overlays().every((o) => !o.classList.contains('is-leaving')),
+        { timeout: 1500, what: 'the dismissed overlays to unmount' }
+      );
+      ui.check(!!gone,
+        `${what}: every dismissed overlay unmounted rather than lingering`);
+    }
 
     const done = inTop('.seven-modal-ok')[0];
     if (!ui.check(!!done, `${what}: the confirmation has a Done button`)) return false;
@@ -136,11 +175,16 @@
   ui.check(titleOf(top()) === 'You have unsaved changes',
     'leaving a changed patch asks first');
 
-  const computerRow = inTop('.sv-row').find(
-    (x) => /Save to computer/.test(x.querySelector('.sv-row-t').textContent)
-  );
-  if (!ui.check(!!computerRow, 'the computer is offered as a destination')) return;
-  ui.click(computerRow, 'Save to computer');
+  // FOUND BY `data-sv`, NOT BY ITS TITLE. It matched /Save to computer/ until
+  // 28 Nov 2026, when the row became `Save to Patches` and this stopped
+  // finding it — so the scenario would have failed at a row it could no longer
+  // see rather than at anything it is about. `data-sv` is the attribute that
+  // MEANS the destination (save-plan.js: two attributes, two jobs), so it is
+  // the one thing here that cannot move with the copy.
+  const computerRow = inTop('.sv-row').find((x) => x.dataset.sv === 'computer');
+  if (!ui.check(!!computerRow, 'Patches is offered as a destination')) return;
+  ui.note(`its title reads "${computerRow.querySelector('.sv-row-t').textContent}"`);
+  ui.click(computerRow, 'Save to Patches');
 
   const named = await completeNameStep();
   ui.check(!!named, `the name step completed (${named})`);
@@ -160,7 +204,7 @@
   // be somewhere else, so arriving at the new file and being moved off it again
   // is a flash and a second instrument send for one gesture. This is the
   // visible half of announceSaved's `reveal`.
-  ui.check(!ui.$('#library.lib-open'),
+  ui.check(ui.$('#library').dataset.view === 'seven',
     'and it did not detour through Patches on the way');
   // The copy is on disk, which is what made the guard answerable at all.
   const data = await window.sevenAPI.library.list();
@@ -222,7 +266,8 @@
   ui.note(`selected slot after the overwrite path: ${landed2 && landed2.dataset.index}`);
   ui.check(!!landed2 && landed2.dataset.index === '2',
     'and that navigation went through as well');
-  ui.check(!ui.$('#library.lib-open'), 'and no detour through Patches here either');
+  ui.check(ui.$('#library').dataset.view === 'seven',
+    'and no detour through Patches here either');
 
   // ── CLEARING THE TICK BOX: TOLD, NOT ASKED ──────────────────────────────
   //
@@ -308,7 +353,7 @@
     `a new session is asked properly again (${titleOf(top())})`);
   const discard = top().querySelector('.seven-modal-deny');
   if (!ui.check(!!discard, 'and it still offers the named discard')) return;
-  ui.click(discard, 'Discard changes and leave');
+  ui.click(discard, 'Discard changes');
   await ui.sleep(900);
 
   // ── AND THE SAVE BUTTON, WHICH IS NOT A NAVIGATION AT ALL ───────────────
@@ -330,11 +375,10 @@
   ui.check(titleOf(top()) === 'Save patch',
     `pressing Save is not a leave guard (${titleOf(top())})`);
 
-  const row2 = inTop('.sv-row').find(
-    (x) => /Save to computer/.test(x.querySelector('.sv-row-t').textContent)
-  );
-  if (!ui.check(!!row2, 'the computer is offered')) return;
-  ui.click(row2, 'Save to computer');
+  // By `data-sv` for the reason given at the first of these, above.
+  const row2 = inTop('.sv-row').find((x) => x.dataset.sv === 'computer');
+  if (!ui.check(!!row2, 'Patches is offered')) return;
+  ui.click(row2, 'Save to Patches');
   const named3 = await completeNameStep();
   ui.check(!!named3, `the Save button's copy was named (${named3})`);
   if (!named3) return;
@@ -343,7 +387,8 @@
   ui.check(overlays().length === 0,
     `no dialog remains after the Save button's save (${overlays().length})`);
   // THE ARRIVAL, which is this path's whole difference from the two above.
-  ui.check(!!ui.$('#library.lib-open'), 'pressing Save takes you to the new patch');
+  ui.check(ui.$('#library').dataset.view === 'patches',
+    'pressing Save takes you to the new patch');
   const arrived = ui.$('#library .lib-row.lib-patch.selected');
   ui.note(`arrived at: ${arrived && arrived.dataset.file}`);
   ui.check(!!arrived, 'and the new patch is the selected row there');

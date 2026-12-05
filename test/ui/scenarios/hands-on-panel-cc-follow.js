@@ -54,14 +54,40 @@
     return;
   }
 
+  // SAY WHAT ACTUALLY WORKED (Daniel, 18 Nov 2026, at the instrument).
+  //
+  // This asked for "a good amount" and the first real attempt FAILED with
+  // Treble 64 -> 64 — and the read straight off the Seven also said 64, so
+  // the knob had sent nothing at all. A full sweep down and back up on the
+  // same knob, a minute later, gave 64 -> 127 and passed.
+  //
+  // THAT IS PICKUP BEHAVIOUR: a knob resting near its stored value sends
+  // nothing until it CROSSES that value, so "a good amount" can be a large
+  // turn that still transmits nothing. The instruction has to name the
+  // gesture that cannot fail rather than describe an amount, because the
+  // person following it cannot see which side of the stored value they are
+  // on.
   const got = await ui.waitForHuman(
-    `TURN THE TREBLE KNOB on the Seven, a good amount (it is CC 13). ` +
-    `Nothing is stored. Then signal.`,
+    `TURN THE TREBLE KNOB fully DOWN and then fully UP (it is CC 13). `
+    + `A small turn may send nothing — the knob has to cross its stored `
+    + `value. Nothing is stored. Then signal.`,
     { timeout: 180000 }
   );
   if (!got) {
-    ui.note('skipped: no signal arrived — set SEVEN_UI_SIGNAL and write to it');
-    return;
+    // TOLD TO THE RUNNER, NOT ONLY TO THE LOG. This was `ui.note(...)` and a
+    // bare `return`, so the word "skipped" went into a note while the return
+    // value said the scenario had run clean — and it printed ✓ in the 18 Nov
+    // device pass having never asked Daniel for the knob he was sitting next
+    // to. The skip is part of the RESULT, the same way the device skip four
+    // branches up already was.
+    // `hand: true` MAKES THIS A FAILED DEVICE PASS. Without it the runner read
+    // this as an ordinary precondition — the reason does not match "no
+    // instrument attached" — so a run started for device coverage ended
+    // without saying that a device scenario had been skipped.
+    return {
+      skipped: 'nobody answered the prompt for the Treble knob',
+      hand: true,
+    };
   }
 
   // onPanelCc debounces by 80ms and then reads the parameter back off the

@@ -131,12 +131,16 @@
   const pressed = () => cells
     .map((c, i) => (c.querySelector('.btn-face.on') ? i : -1))
     .filter((i) => i >= 0);
-  SevenModalPanel.paintBackup(grid, { saved: 0, current: null });
+  // `done` IS A SET OF SLOT INDICES SINCE 29 Nov 2026, not a count — see the
+  // note above paintBackup. A slot is "reached" the moment its read starts, so
+  // a contiguous run at slot n has reached 0..n inclusive.
+  const upTo = (n) => new Set(Array.from({ length: n + 1 }, (_, i) => i));
+  SevenModalPanel.paintBackup(grid, { done: new Set(), current: null });
   await ui.sleep(300);
   ui.check(lit() === 0, `the grid starts dark (${lit()} lit)`);
 
   // ── MID-RUN: lit says how far, the pressed cap says where ─────────────
-  SevenModalPanel.paintBackup(grid, { saved: 11, current: 11 });
+  SevenModalPanel.paintBackup(grid, { done: upTo(11), current: 11 });
   await ui.sleep(300);
   ui.check(lit() === 12, `twelve lit at slot 12 — eleven finished plus the one in hand (${lit()})`);
   ui.check(pressed().join(',') === '11', `and one cap is down, on that slot (${pressed().join(',') || 'none'})`);
@@ -209,7 +213,7 @@
   // ALREADY UP TO DATE STILL LIGHTS: a typical run is mostly "unchanged" (30
   // of 32 on 2026-11-13), and a cell staying dark because nothing needed
   // writing would read as a failure. Dark never means done.
-  SevenModalPanel.paintBackup(grid, { saved: 32, current: null });
+  SevenModalPanel.paintBackup(grid, { done: upTo(31), current: null });
   await ui.sleep(300);
   ui.check(lit() === 32, `all thirty-two lit at the end (${lit()})`);
   ui.check(pressed().length === 0, 'and nothing is being read any more');

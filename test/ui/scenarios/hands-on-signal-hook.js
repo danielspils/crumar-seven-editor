@@ -11,8 +11,15 @@
 (async () => {
   const got = await ui.waitForHuman('write anything to the signal file', { timeout: 30000 });
   if (!got) {
-    ui.note('skipped: no SEVEN_UI_SIGNAL set, or nothing arrived in 30s');
-    return;
+    // THE RETURN VALUE, NOT A NOTE. This scenario exists to prove that a
+    // scenario CAN wait on a person, and it spent the 18 Nov device pass
+    // reporting ✓ while proving that it cannot: `ui.note('skipped: …')` and a
+    // bare return told the log one thing and the runner another.
+    // THE "OR" WAS STALE. This read "no SEVEN_UI_SIGNAL set, or nothing
+    // arrived in 30s" — and since `--device` provisions the signal file, only
+    // the second half can be true in a device pass. Offering the first sends
+    // the next reader to check an env var that is fine.
+    return { skipped: 'nothing arrived in 30s', hand: true };
   }
   ui.check(true, 'the signal hook delivered — a scenario can wait on a person');
 })()

@@ -58,9 +58,23 @@ const code = (src) => src
 test('the transfer step dialog still passes denyLabel', () => {
   // "Stop" during the walk is a step in the task rather than a way out of a
   // dialog, and it is the only thing in the app that renders .seven-modal-deny.
+  //
+  // NARROWED 16 Nov 2026. It used to ask whether app.js contains a denyLabel
+  // ANYWHERE, which a brand-new dialog in an unrelated feature would satisfy
+  // while the transfer walk lost its Stop — the test passing for a reason
+  // that has nothing to do with what it is named after.
+  //
+  // NARROWED AGAIN, 16 Nov. The first narrowing tied it to the dialog's tone
+  // through a `[\s\S]{0,160}?` window, which is a DISTANCE and not a
+  // containment: `is-transfer` is the tone of three dialogs in this file, and
+  // a denyLabel in a neighbouring one would have satisfied it. It reads the
+  // walk's own function now, so nothing outside transferWalk can stand in.
   const src = code(read('app.js'));
-  assert.match(src, /denyLabel:\s*'[^']+'/,
-    'app.js passes a denyLabel — without it the deny branch of the modal router is dead');
+  const walk = /async function transferWalk\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(walk, 'transferWalk is still recognisable');
+  assert.match(walk[0], /denyLabel:\s*'[^']+'/,
+    'the TRANSFER step dialog passes a denyLabel — without it the deny branch '
+    + 'of the modal router is dead');
 });
 
 test('the send flow still passes secondaryLabel', () => {
@@ -73,23 +87,37 @@ test('the send flow still passes secondaryLabel', () => {
   // passes one — so the guard follows the surviving caller rather than being
   // deleted. If that one goes too, .seven-modal-second and the whole
   // 'secondary' answer are dead code and this should fail, not be retired.
+  //
+  // NARROWED 16 Nov 2026, same reason as the deny guard above: tied to the
+  // "Send to Seven" dialog that is the surviving caller, so another dialog
+  // gaining a secondaryLabel cannot stand in for this one losing it.
+  //
+  // NARROWED AGAIN, 16 Nov, and the first attempt was tied to the wrong thing.
+  // `title: 'Send to Seven'` appears FOUR times in app.js — this dialog, the
+  // destination chooser, the bank chooser and the walk — so the anchor did not
+  // identify the caller, and the 500-character window could have run from one
+  // dialog into another's options. It reads confirmSendWhenEdited's own
+  // function now, which is the surviving caller by name.
   const src = code(read('app.js'));
-  assert.match(src, /secondaryLabel:\s*(?:'[^']+'|`[^`]+`)/,
-    'app.js passes a secondaryLabel — without it the secondary branch is dead');
+  const fn = /async function confirmSendWhenEdited\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(fn, 'confirmSendWhenEdited is still recognisable');
+  assert.match(fn[0], /secondaryLabel:\s*(?:'[^']+'|`[^`]+`)/,
+    'the SEND dialog passes a secondaryLabel — without it the secondary branch is dead');
 });
 
-test('the caller that handles the secondary answer still checks for it', () => {
-  // The label and the branch that reads its answer are two separate things to
-  // lose. A dialog offering a second action whose caller no longer tests for
-  // 'secondary' would fall through to the confirm path — the answer being a
-  // string rather than `true` is the only thing standing between the two.
-  //
-  // send-choice.js is where that branch lives now, for the same reason as
-  // above. It is also where it belongs: a pure module `npm test` can drive.
-  const src = code(read('send-choice.js'));
-  assert.match(src, /!==\s*'secondary'|===\s*'secondary'/,
-    "send-choice.js still branches on the 'secondary' answer");
-});
+// DELETED 16 Nov 2026 — "the caller that handles the secondary answer still
+// checks for it".
+//
+// It read send-choice.js as text and asked whether the string 'secondary'
+// appeared in a comparison. That module is PURE and `npm test` drives it
+// directly, so the branch is covered by behaviour rather than by spelling.
+// MUTATION-PROVED before deleting rather than argued: changing the compared
+// string in send-choice.js fails THREE tests in test/send-choice.test.js
+// ("save edits to a new patch", and the two that walk the other answers).
+//
+// The two guards above stay, because they are a different question. A label
+// is passed from app.js, which `npm test` cannot run; the branch that reads
+// the answer lives in a module it can.
 
 // ---- The library folder button --------------------------------------------
 
@@ -100,9 +128,34 @@ test('the folder button is still wired to library.reveal', () => {
   // discards the answer. A listener quietly dropped would leave that scenario
   // green: it would still click a button, and still get the right path from its
   // own direct call.
+  //
+  // BY DELEGATION SINCE 2026-11-15. The button moved out of the static foot
+  // and into the library view's own top line, so it is destroyed and rebuilt
+  // on every render — a listener bound to the node would work until the first
+  // re-render. The guard moved with it rather than being dropped: what it
+  // pins is unchanged, that a click on that control is what calls reveal().
+  //
+  // NARROWED 16 Nov 2026, and the old form was two distance windows end to
+  // end: a libRoot listener, then `data-reveal` within 200 characters, then
+  // `library.reveal()` within another 120. Nothing tied the three together —
+  // libRoot handles several controls, so a [data-reveal] test in one branch
+  // and a reveal() call in a different one satisfied it, which is a wire that
+  // does not exist.
+  //
+  // The claim is that ONE STATEMENT tests the control and calls reveal, so
+  // that is what is asserted: the statement itself, out of the listener's own
+  // body. No window at all.
   const src = code(read('app.js'));
-  assert.match(src, /libReveal\.addEventListener\('click',[\s\S]{0,120}?library\.reveal\(\)/,
-    "#library-reveal's click listener still calls library.reveal()");
+  const listener = /libRoot\.addEventListener\('click', \(e\) => \{([\s\S]*?)\n  \}\);/.exec(src);
+  assert.ok(listener, 'the delegated library click listener is still recognisable');
+  assert.match(listener[1],
+    /if \(e\.target\.closest\('\[data-reveal\]'\)\) window\.sevenAPI\.library\.reveal\(\);/,
+    'a delegated click on [data-reveal] still calls library.reveal()');
+  // WHOLE-FILE BY NATURE: a denial that the old static binding survives
+  // anywhere. There is no narrower place to look for something that should
+  // not exist.
+  assert.doesNotMatch(src, /libReveal\b/,
+    'and nothing is still bound to the old static node');
 });
 
 // ---- The freshness line, in both the places it appears ---------------------
@@ -118,17 +171,28 @@ test('a slot read repaints BOTH freshness labels, not just the header', () => {
   assert.ok(block, 'the slot-read branch is still there');
   assert.match(block[1], /refreshAgeLabels\(\)/,
     'it goes through refreshAgeLabels, which repaints both');
-  assert.doesNotMatch(block[1], /updateSevenHead\(\)/,
-    'and not the header renderer alone, which is how it drifted');
+  // NOT THE RENDERER DIRECTLY. Calling updateSevenHead() alone is how the two
+  // copies drifted in the first place; that renderer is gone, so the guard is
+  // restated against the one that replaced it. Bypassing the indirection is
+  // the mistake, whatever the renderer is called this month.
+  assert.doesNotMatch(block[1], /updateFreshLine\(\)/,
+    'and not the renderer directly, which is how it drifted');
 });
 
-test('refreshAgeLabels really does repaint both', () => {
+test('refreshAgeLabels really does repaint the freshness line', () => {
   // Otherwise the test above pins a name rather than a behaviour.
+  //
+  // IT USED TO ASSERT TWO RENDERERS, because the label appeared twice — in the
+  // region header and in the collapsed strip — and repainting one without the
+  // other put two different claims about the same slots on screen
+  // (2026-08-21). The four-tab layout leaves one place that says it, so there
+  // is one call to make. The indirection is kept, and so is this test: the
+  // next surface that wants the label should join refreshAgeLabels rather
+  // than paint its own copy, and this is what notices if the path is bypassed.
   const src = code(read('app.js'));
   const fn = /const refreshAgeLabels = \(\) => \{([\s\S]*?)\};/.exec(src);
   assert.ok(fn, 'refreshAgeLabels exists');
-  assert.match(fn[1], /updateSevenHead\(\)/);
-  assert.match(fn[1], /updateBankStrip\(\)/);
+  assert.match(fn[1], /updateFreshLine\(\)/);
 });
 
 test('every function app.js calls in the slot-read path actually exists', () => {
@@ -201,21 +265,65 @@ test('the writer still refuses a record and a donor on its own', () => {
   assert.match(fn[0], /origin\.bank === 1/, 'and a Bank 1 donor, by its own test');
 });
 
-test('the update row is gated on canUpdate, which names all three refusals', () => {
-  // The row's precondition. ON THE SEVEN has no file behind a slot; a record is
-  // a dated account that must not change; a donor seeds every generated patch
-  // of its model. Each is its own line, for the reason above.
+// ~~'the update row is gated on canUpdate, which names all three refusals'~~
+// — INVERTED 28 Nov 2026, in the same commit as the code, because it asserted
+// the wiring of a row that was deliberately deleted (Daniel: `Update “X”` and
+// `Overwrite Bank N · Preset M` "read as the same thing"). A surviving test of
+// the old behaviour is proof the change did not land, so it could not be left
+// green and must not be merely deleted either (CLAUDE.md, "A test that asserts
+// the buggy behaviour DEFENDS it").
+//
+// WHAT IT USED TO PIN, kept for anyone rebuilding the row: the three refusals,
+// each on its own line — ON THE SEVEN has no file behind a slot; a record is a
+// dated account that must not change; a donor seeds every generated patch of
+// its model — and that the dialog ASKED rather than deciding for itself
+// (`canUpdate: canUpdate()` in openSaveFlow).
+// INVERTED 29 Nov 2026, with the code, which is the only way a test of this
+// shape may change. It read "the save dialog no longer asks whether an update
+// is allowed" and pinned that `openSaveFlow` passed neither `canUpdate:` nor
+// `targetName:`, and that `canUpdate()` was defined once and called nowhere.
+//
+// ALL THREE WERE TRUE FOR ONE DAY. Daniel tested the dialog on hardware and
+// reversed the deletion, so the assertions are flipped rather than removed —
+// a surviving green test of the old behaviour is proof the change did not
+// land, and this one would have gone green while the row was back.
+//
+// THE OLD TEST'S OWN WORDS ARE WHY THIS WAS CHEAP. It said deleting
+// `canUpdate()` would be "a decision about whether an update is ever offered
+// again, and belongs in a commit that says so" — and refusing to tidy it up
+// is what made the reversal a one-line change instead of a rebuild. That is
+// the record worth keeping, so it is kept.
+test('the save dialog asks whether an update is allowed, and names the patch', () => {
   const src = code(read('audition.js'));
+  const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(flow, 'openSaveFlow is still recognisable');
+  // THE ARGUMENTS CAME BACK WITH THE ROW. A row restored without its
+  // precondition would offer to overwrite a backup record.
+  assert.match(flow[0], /canUpdate:\s*canUpdate\(\)/,
+    'the dialog asks rather than deciding for itself');
+  assert.match(flow[0], /targetName:/,
+    'and it names the open patch, because the row says which file it replaces');
+  // THE DOOR IS PASSED TOO, which is the other half of the reversal: the rows
+  // now differ between Save patch and the leave guard.
+  assert.match(flow[0], /fromNav,?/,
+    'and which door it came through, since the two ask different questions');
+  // AND WHERE THE EDIT CAME FROM. `canUpdate` cannot answer this: a bank slot
+  // and a backup record are both false, and `slot` is non-null for either
+  // whenever Send PC is on. Without it the guard would offer to overwrite a
+  // preset to someone who had been editing a backup.
+  assert.match(flow[0], /fromDevice:\s*!!\(deps\.lastTouchedDevice/,
+    'and whether the edit was made on the instrument');
+
   const fn = /function canUpdate\(\) \{([\s\S]*?)\n  \}/.exec(src);
-  assert.ok(fn, 'canUpdate is still recognisable');
+  assert.ok(fn, 'canUpdate still holds the three refusals in one place');
   assert.match(fn[1], /lastTouchedDevice/, 'ON THE SEVEN cannot update');
   assert.match(fn[1], /origin\.kind === 'backup'/, 'a record cannot');
   assert.match(fn[1], /origin\.bank === 1/, 'a donor cannot');
-
-  const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
-  assert.ok(flow, 'openSaveFlow is still recognisable');
-  assert.match(flow[0], /canUpdate: canUpdate\(\)/,
-    'and the dialog asks it rather than deciding for itself');
+  // DEFINED ONCE AND CALLED ONCE. The count is still pinned, for the opposite
+  // reason: a second call site would be a second place deciding whether an
+  // update is allowed.
+  assert.strictEqual((src.match(/canUpdate\(\)/g) || []).length, 2,
+    'defined once and called once — the definition plus its one call site');
 });
 
 // ---- A saved copy says where it came from (§3) -----------------------------
@@ -242,9 +350,24 @@ test('the new-patch writer is handed that provenance', () => {
   // which teaches nobody anything and costs a reader the real question. What
   // is load-bearing is that the writer is handed slotProvenance(), and that
   // is what is asserted.
-  assert.match(src, /saveLiveAsNewPatch\(params, \{[^}]*fromSlot: slotProvenance\(\)/,
+  //
+  // NARROWED 16 Nov 2026. Both were whole-file: the first is the SAVE FLOW's
+  // call and belongs inside openSaveFlow, and the second ran a
+  // `[\s\S]{0,200}?` window forward from createFromLive — a distance that
+  // crosses the end of the options object happily, so a `fromSlot,` in the
+  // next statement would have satisfied it.
+  //
+  // `[^}]*` is real containment inside a FLAT object literal, which the first
+  // one is. The second is not flat — `params: { ...params }` carries braces of
+  // its own — so it forbids the call's own `});` instead, the same technique
+  // the transfer slot uses to forbid a closing tag.
+  const flow = /async function openSaveFlow\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(flow, 'openSaveFlow is still recognisable');
+  assert.match(flow[0], /saveLiveAsNewPatch\(params, \{[^}]*fromSlot: slotProvenance\(\)/,
     'the save flow passes it');
-  assert.match(src, /createFromLive\(\{[\s\S]{0,200}?fromSlot,/,
+  const writer = /async function saveLiveAsNewPatch\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(writer, 'saveLiveAsNewPatch is still recognisable');
+  assert.match(writer[0], /createFromLive\(\{(?:(?!\}\);)[\s\S])*?fromSlot,/,
     'and it reaches the store through the IPC call');
 });
 
@@ -262,8 +385,14 @@ test('the save modal says a failed borrow, and app.js no longer toasts it', () =
     'the dialog asks whether the borrow failed');
   assert.match(flow[0], /\$\{ccNote\}/, 'and renders the answer in its body');
 
+  // NARROWED 16 Nov 2026 to the deps object app.js hands the audition module.
+  // That is where the answer has to BE — a `sendCcFailed` defined anywhere
+  // else in app.js is not wired to anything.
   const app = code(read('app.js'));
-  assert.match(app, /sendCcFailed: \(\) => ccFailed/, 'app.js answers it');
+  const deps = /const audition = SevenAudition\.create\(\{([\s\S]*?)\n  \}\);/.exec(app);
+  assert.ok(deps, 'the audition deps object is still recognisable');
+  assert.match(deps[0], /sendCcFailed: \(\) => ccFailed/, 'app.js answers it');
+  // WHOLE-FILE BY NATURE: this is a denial that the toast exists anywhere.
   assert.doesNotMatch(app, /toast\([^)]*Send CC/,
     'and does not also toast it — one place, at the moment it applies');
 });
@@ -281,11 +410,27 @@ test('the connect path offers the SEND PC prompt, and the function exists', () =
   // It was called on every connect and defined nowhere — a ReferenceError out
   // of the 'connected' branch, which also skipped connBtn.disabled,
   // backupBtn.hidden and the write-gate banner.
+  //
+  // NARROWED 16 Nov 2026 to the CONNECTED branch. File-wide, "the status
+  // handler still offers the prompt on connect" was satisfied by a call from
+  // anywhere — including from a function that nothing calls, which is the
+  // original bug one level up.
   const src = code(read('app.js'));
-  assert.match(src, /maybeOfferSendPc\(s\)/,
+  const branch = /if \(s\.state === 'connected'\)[\s\S]*?\n      \} else if \(s\.state === 'connecting'\)/.exec(src);
+  assert.ok(branch, 'the connected branch is still recognisable');
+  assert.match(branch[0], /maybeOfferSendPc\(s\)/,
     'the status handler still offers the prompt on connect');
-  assert.match(src, /(?:async\s+)?function maybeOfferSendPc\s*\(/,
-    'and app.js still defines it');
+
+  // DELETED 16 Nov 2026 — "and app.js still defines it".
+  //
+  // Covered, and by something stronger. The test below walks every name the
+  // connected branch calls and asserts each is defined in app.js, so with the
+  // line above green the definition is already required. Both run in
+  // `npm test`, so this is not a guard traded for a scenario somebody has to
+  // remember to run.
+  // MUTATION-PROVED before deleting rather than argued: removing the
+  // definition fails 'every function the connect branch calls is defined in
+  // app.js' by name, quoting maybeOfferSendPc.
 });
 
 test('every function the connect branch calls is defined in app.js', () => {
@@ -314,11 +459,34 @@ test('the transfer walk builds ONE slot with both faces in it', () => {
   // the app still builds the same shape. Without it, app.js could go back to
   // two bare paragraphs and the scenario would stay green measuring its own
   // markup.
+  //
+  // NARROWED 16 Nov 2026, and the old version did not check its own claim.
+  // It was four independent substring searches over the whole file: a
+  // tx-slot, a hold face, a skip face and the word "auto-advancing", each
+  // free to be anywhere. app.js builds THREE tx-slots — the destination
+  // chooser and the bank chooser have one each — so the slot those searches
+  // found was not necessarily the walk's, and the faces were not necessarily
+  // inside any slot at all. The test is named "builds ONE slot with both
+  // faces in it" and that containment was the one thing it did not assert.
+  //
+  // One structural match now: a tx-slot, then both faces, then the aside,
+  // inside a bounded window. Nothing distant can stand in for it.
   const src = code(read('app.js'));
-  assert.match(src, /class="tx-slot"/, 'the slot is still there');
-  assert.match(src, /data-face="hold"/, 'with the hold face');
-  assert.match(src, /data-face="skip"/, 'and the skip face');
-  assert.match(src, /auto-advancing/, 'which says the walk is about to move on');
+  // THE FIRST STEP FORBIDS A CLOSING TAG. A plain `[\s\S]{0,400}?` window
+  // between the slot and the hold face looks like containment and is not: it
+  // crosses `</div>` happily, so a slot closed immediately and the faces left
+  // outside it still matched. Measured — that mutation PASSED the first
+  // version of this narrowing, which is why it is written this way.
+  assert.match(
+    src,
+    /<div class="tx-slot">(?:(?!<\/div>)[\s\S]){0,400}?data-face="hold"/,
+    'the hold face is INSIDE the slot, with no closing tag between them'
+  );
+  assert.match(
+    src,
+    /data-face="hold"[\s\S]{0,500}?data-face="skip"[\s\S]{0,500}?auto-advancing/,
+    'and the skip face and the auto-advancing aside follow it in the same slot'
+  );
 });
 
 test('the hold screen shows the instrument\'s own drawing', () => {
@@ -341,6 +509,10 @@ test('the hold screen shows the instrument\'s own drawing', () => {
     'without the choosing brackets — nothing is being chosen at a hold');
   assert.match(walk[0], /setStage\(panel, 'hold'\)/,
     "and puts it at the hold stage, which is what shows the HOLD legend");
+  // WHOLE-FILE BY NATURE, and deliberately left that way: "the second drawing
+  // is gone" is a claim about the whole app, and scoping it to any function
+  // would make it strictly weaker — the thing it forbids could come back one
+  // line outside and the test would pass.
   assert.doesNotMatch(src, /SevenPanelMini/,
     'and the second drawing is gone from the app entirely');
 });
@@ -356,7 +528,7 @@ test('the hold screen answers a mistaken press, on a CLICK', () => {
   // THE INSTRUCTION MOVED, AND NOTHING IS GIVEN UP BY FOLLOWING IT.
   // The save flow shows the same hold for the same act, so the markup and the
   // handler live in modal-panel.js and both callers use that one copy
-  // (out/save-what-you-hear.md §3: "Do not write a second one"). Each half is
+  // (docs/save-what-you-hear.md §3: "Do not write a second one"). Each half is
   // still pinned — just where its code now is.
   const src = code(read('app.js'));
   const walk = /async function transferWalk\(([\s\S]*?)\n  \}/.exec(src);
@@ -373,6 +545,9 @@ test('the hold screen answers a mistaken press, on a CLICK', () => {
   assert.ok(hint, 'wireHoldHint is still recognisable');
   assert.match(hint[0], /panel\.addEventListener\('click'/,
     'the panel answers a click');
+  // WHOLE-FILE BY NATURE: a hover handler added anywhere in modal-panel.js
+  // would change the line for people who did nothing, so the denial has to
+  // cover the file rather than wireHoldHint alone.
   assert.doesNotMatch(mp, /panel\.addEventListener\('(?:mouseover|mouseenter|pointerover|pointerenter)'/,
     'and never a hover');
   assert.match(hint[0], /closest\('\[data-mp-preset\]'\)/,
@@ -406,14 +581,20 @@ test('the naming modal names where the patch goes', () => {
   // The other caller of the same helper writes to the same place, so no path
   // is left saying something different. Checked rather than assumed: it was
   // the one thing that could have made one heading right and another wrong.
+  // NARROWED 16 Nov 2026 to generateFromInstrument, which is the other caller
+  // by name. Read file-wide, "generateFromInstrument keeps its own heading"
+  // was satisfied by any dialog in app.js carrying that title.
   const app = code(read('app.js'));
-  assert.match(app, /title: 'Name this patch'/,
+  const gen = /async function generateFromInstrument\(([\s\S]*?)\n  \}/.exec(app);
+  assert.ok(gen, 'generateFromInstrument is still recognisable');
+  assert.match(gen[0], /title: 'Name this patch'/,
     'generateFromInstrument keeps its own heading');
-  assert.match(app, /library\.generateFromSound\(/,
+  assert.match(gen[0], /library\.generateFromSound\(/,
     'and writes through generateFromSound, which also makes a library patch');
 
   // askForName must not grow an HTML door. The modal escapes its title on
   // purpose — patch names go through there elsewhere.
+  // WHOLE-FILE BY NATURE: a denial that the option exists anywhere to be passed.
   assert.doesNotMatch(app, /titleHtml/, 'no titleHtml option exists to pass markup through');
 });
 
@@ -443,6 +624,8 @@ test('every path that writes a new patch says so the same way', () => {
 
   // And the link is gone from the app, not merely unused: it pointed at where
   // the player now already is.
+  // WHOLE-FILE BY NATURE, both of them: "no link survives" is the claim, and
+  // it is checked in both files because the markup could be built in either.
   assert.doesNotMatch(src, /data-goto-patch/, 'no "go to your new patch" link survives');
   assert.doesNotMatch(code(read('app.js')), /data-goto-patch/, 'and none in app.js');
 });
@@ -461,9 +644,13 @@ test('the summary knows which flow it is ending', () => {
   assert.match(finish[0], /name: single &&/, 'the single send names its patch');
   assert.match(finish[0], /preset: single &&/, 'and its preset');
 
+  // NARROWED 16 Nov 2026 to transferDone, the one function that ends a walk.
   const app = code(read('app.js'));
-  assert.match(app, /SevenTransferSummary\.body\(report\)/, 'app.js asks the module');
-  assert.match(app, /SevenTransferSummary\.title\(report\)/, 'for both halves');
+  const done = /async function transferDone\(report, modal\) \{([\s\S]*?)\n  \}/.exec(app);
+  assert.ok(done, 'transferDone is still recognisable');
+  assert.match(done[0], /SevenTransferSummary\.body\(report\)/, 'app.js asks the module');
+  assert.match(done[0], /SevenTransferSummary\.title\(report\)/, 'for both halves');
+  // WHOLE-FILE BY NATURE: a denial that the inline body survives anywhere.
   assert.doesNotMatch(app, /preset\$\{report\.total === 1/,
     'and does not still build the body itself');
 });
@@ -498,9 +685,31 @@ test('the daily ping sends only what main states, and never blocks a launch', ()
 
   // MAIN STATES THE WHOLE PAYLOAD. Nothing from a renderer, nothing from a
   // file, nothing that could carry an identifier.
-  assert.match(fn[0], /JSON\.stringify\(\{ platform, version \}\)/,
-    'the body is platform and version, and nothing else');
+  //
+  // CHANGED 25 Nov 2026 with the new-install count. This assertion used to
+  // read `JSON.stringify({ platform, version })` and it had to be inverted in
+  // the same commit as the code — a test that pins the old shape fights the
+  // change rather than checking it.
+  assert.match(fn[0], /const body = \{ platform, version \};/,
+    'the body starts as platform and version, and nothing else');
+  assert.match(fn[0], /JSON\.stringify\(body\)/, 'and that object is what is sent');
   assert.match(fn[0], /app\.getVersion\(\)/, 'the version comes from the app itself');
+
+  // THE NEW-INSTALL FLAG IS WIRED, IN BOTH DIRECTIONS. This is the whole risk
+  // of the change: the app and the relay disagreeing about a field neither can
+  // see the other handle. telemetry.test.js proves decide() offers `first` and
+  // recordPing() consumes it; only reading main.js can prove main actually
+  // puts it on the wire and hands it back.
+  assert.match(fn[0], /if \(decision\.first\) body\.first = true;/,
+    'first is added only when true, as a LITERAL boolean — the relay accepts '
+    + 'a literal true and nothing else, and an absent key is its "not new"');
+  assert.doesNotMatch(fn[0], /first: false/,
+    'and never sent as false, which would be a third thing to agree about');
+  assert.doesNotMatch(fn[0], /first: ['"]/,
+    'and never as a string, which the relay would silently ignore');
+  assert.match(fn[0], /recordPing\(decision\.day, \{ first: decision\.first \}\)/,
+    'and carried through to recordPing, or a counted install is never recorded '
+    + 'and every launch reports itself as new');
 
   // THE DAY IS CONSUMED ONLY BY A PING THAT LEFT. recordPing has to sit after
   // the await and inside the try — an app that is offline every morning would
@@ -512,12 +721,20 @@ test('the daily ping sends only what main states, and never blocks a launch', ()
     'and never in the catch');
 
   // IT CANNOT SIT IN FRONT OF THE APP. Deferred, not awaited at startup.
-  assert.match(src, /setTimeout\(\s*\(\) => \{\s*sendDailyPing\(\)\.catch\(/,
-    'the launch does not wait for a counter, and the promise cannot reject unhandled');
-  // The catch must SAY something. A bare `.catch(() => {})` would satisfy the
-  // line above while rebuilding the silent-failure shape it exists to prevent.
-  assert.match(src, /sendDailyPing\(\)\.catch\(\(err\) => console\.log\(/,
-    'and it logs the reason rather than swallowing it');
+  //
+  // NARROWED 16 Nov 2026 into ONE assertion on one statement. It was two
+  // whole-file searches — a setTimeout wrapping a .catch, and a .catch that
+  // logs — which between them claimed "the deferred call logs its failure"
+  // and asserted "something defers it" and "something logs", two statements
+  // that need not be about the same call. A second ping added anywhere in
+  // main.js would have satisfied both with this one unguarded.
+  assert.match(
+    src,
+    /setTimeout\(\s*\(\) => \{\s*sendDailyPing\(\)\.catch\(\(err\) => console\.log\(/,
+    'the launch does not wait for a counter, the promise cannot reject unhandled, '
+    + 'and the failure is logged rather than swallowed'
+  );
+  // WHOLE-FILE BY NATURE: a denial that any caller awaits it.
   assert.doesNotMatch(src, /await sendDailyPing/, 'and never awaits it');
 
   // THE DEV GATE IS WIRED TO THE REAL THING. `packaged` defaults to true in
@@ -525,13 +742,29 @@ test('the daily ping sends only what main states, and never blocks a launch', ()
   // that default also means a dev run and a correctly-wired one look identical
   // from inside the module. Only reading main.js can tell they are connected.
   // Delete the option and this fails; the unit tests do not (checked).
-  assert.match(src, /new Telemetry\(app\.getPath\('userData'\), \{ packaged: app\.isPackaged \}\)/,
+  // NARROWED 16 Nov 2026 to getTelemetry, which is the one place the instance
+  // is made — and the place a second, wrongly-configured one would be made
+  // instead of.
+  const get = /function getTelemetry\(\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(get, 'getTelemetry is still recognisable');
+  assert.match(get[0], /new Telemetry\(app\.getPath\('userData'\), \{ packaged: app\.isPackaged \}\)/,
     'main passes the real app.isPackaged, not a literal — a dev build must not '
     + 'check in to the production relay');
 
   // THE OPT-OUT IS REACHABLE. A switch nobody can find is not a choice.
-  assert.match(src, /label: 'Send anonymous daily ping'/, 'the menu carries the opt-out');
-  assert.match(src, /type: 'checkbox'/, 'as a checkbox that shows its state');
+  //
+  // NARROWED 16 Nov 2026. The second line asked whether main.js contains
+  // `type: 'checkbox'` ANYWHERE — satisfied by any checkbox in a 1200-line
+  // file that builds the whole application menu, including ones added years
+  // from now for something else. The two lines together claimed "the opt-out
+  // is a checkbox" and asserted "there is a label" and "there is a checkbox",
+  // which are not the same statement. One match now, so the checkbox has to
+  // be THIS item's.
+  assert.match(
+    src,
+    /label: 'Send anonymous daily ping',[\s\S]{0,200}?type: 'checkbox'/,
+    "the menu carries the opt-out AS a checkbox, so it shows its own state"
+  );
 });
 
 test('a face is hidden by CLASS, never by `hidden`', () => {
@@ -554,15 +787,23 @@ test('the send flow chooses on the panel, not on generic buttons', () => {
   // functions and clicks its real hit rects, but it builds the modal body
   // itself — reaching the real one needs a connected instrument — so this
   // pins that the app still builds that shape.
+  // NARROWED 16 Nov 2026. The test already extracted sendPatchToSlot for its
+  // negative and then asserted the two positives against the whole file — so
+  // the half that says "this flow does it" was the half left unscoped. app.js
+  // calls SevenModalPanel.buildPanel in four places, and the chooser could
+  // have lost its picture entirely with this green.
   const src = code(read('app.js'));
-  assert.match(src, /chooseDestination\(entry\)/, 'sendPatchToSlot uses the chooser');
-  assert.match(src, /SevenModalPanel\.buildPanel/, 'which draws the panel from the dashboard artwork');
+  const single = /async function sendPatchToSlot\(entry\)[\s\S]*?\n  \}/.exec(src);
+  assert.ok(single, 'sendPatchToSlot is still recognisable');
+  assert.match(single[0], /chooseDestination\(entry\)/, 'sendPatchToSlot uses the chooser');
+  const chooser = /async function chooseDestination\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(chooser, 'chooseDestination is still recognisable');
+  assert.match(chooser[0], /SevenModalPanel\.buildPanel/,
+    'which draws the panel from the dashboard artwork');
   // Scoped to the SINGLE-PATCH path. "Select which bank to send" still exists
   // for the SETLIST send, which is a different flow and deliberately
   // untouched — asserting against the whole file would have demanded a change
   // nobody asked for.
-  const single = /async function sendPatchToSlot\(entry\)[\s\S]*?\n  \}/.exec(src);
-  assert.ok(single, 'sendPatchToSlot is still recognisable');
   assert.doesNotMatch(single[0], /SevenModal\.choose/,
     'the single-patch send no longer asks with generic buttons');
 });
@@ -570,10 +811,18 @@ test('the send flow chooses on the panel, not on generic buttons', () => {
 test('NEXT is gated on a real destination, Bank 1 excluded', () => {
   // Advancing with half a destination should not be possible, and Bank 1 is
   // not a destination at all — the button says so as well as the message.
+  //
+  // NARROWED 16 Nov 2026 to the chooser's own function. Both lines are
+  // distinctive enough that a file-wide search found the right ones today —
+  // but chooseBank has a `nextBtn.disabled` line of its own, one bank-only
+  // clause away from this one, and the whole point of the pair is that the
+  // SAME rule guards the button and the return value of THIS dialog.
   const src = code(read('app.js'));
-  assert.match(src, /nextBtn\.disabled = !\(bank && bank !== 1 && preset\)/,
+  const fn = /async function chooseDestination\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(fn, 'chooseDestination is still recognisable');
+  assert.match(fn[0], /nextBtn\.disabled = !\(bank && bank !== 1 && preset\)/,
     'the button is disabled unless a sendable bank AND a preset are chosen');
-  assert.match(src, /return ok && bank && bank !== 1 && preset \? \{ bank, preset \} : null/,
+  assert.match(fn[0], /return ok && bank && bank !== 1 && preset \? \{ bank, preset \} : null/,
     'and the same rule guards what the chooser returns');
 });
 
@@ -588,8 +837,14 @@ test('a whole-bank send chooses on the panel too', () => {
   assert.match(fn[0], /brackets: \['bank'\]/, 'with only the bank bracket — one question is asked');
   assert.match(fn[0], /setStage\(svg, bank \? 'row' : 'bank'\)/,
     'and the row stage once a bank is chosen');
-  assert.match(src, /const bank = await chooseBank\(name\)/,
+  // NARROWED 16 Nov 2026: read out of sendSetlist, so "the setlist flow calls
+  // it" cannot be satisfied by a call from anywhere else in a 4300-line file.
+  const setlist = /async sendSetlist\(index, name\) \{([\s\S]*?)\n      \},/.exec(src);
+  assert.ok(setlist, 'sendSetlist is still recognisable');
+  assert.match(setlist[0], /const bank = await chooseBank\(name\)/,
     'and sendSetlist uses it');
+  // WHOLE-FILE BY NATURE: the generic chooser coming back anywhere in app.js
+  // is the regression, not its coming back in one named function.
   assert.doesNotMatch(src, /SevenModal\.choose\({\s*\n\s*title: 'Send to Seven'/,
     'the four generic bank buttons are gone from the send path');
 });
@@ -620,9 +875,23 @@ test('the panel follows the instrument as well as the mouse', () => {
   // With Send PC on, a bank or preset pressed on the Seven arrives as a
   // slot-identified Program Change. The picture has to keep up, or it would
   // disagree with the machine in front of the player.
+  //
+  // NARROWED 16 Nov 2026 to chooseDestination, which is where `follow` lives
+  // and the only dialog that follows the hardware. `ev.type !== 'program-
+  // change'` is a shape app.js uses in several listeners, so the whole-file
+  // version could have been satisfied by the status handler while the chooser
+  // had stopped following anything.
   const src = code(read('app.js'));
-  assert.match(src, /ev\.type !== 'program-change'/, 'it listens for panel presses');
-  assert.match(src, /midi\.onEvent\(follow\)/, 'and subscribes while the chooser is open');
+  const fn = /async function chooseDestination\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(fn, 'chooseDestination is still recognisable');
+  assert.match(fn[0], /ev\.type !== 'program-change'/, 'it listens for panel presses');
+  assert.match(fn[0], /midi\.onEvent\(follow\)/, 'and subscribes while the chooser is open');
+  // AND NOT ITS OWN ECHO. The instrument echoes every Program Change it
+  // receives, so an app-initiated recall arrives looking exactly like a hand
+  // on the panel — reproduced on hardware, BANK 3 · PRESET 5 became BANK 2 ·
+  // PRESET 1 with nobody near the instrument (2026-08-22).
+  assert.match(fn[0], /if \(ev\.echo\) return;/,
+    'and ignores the echo of its own recall');
 });
 
 test('auditioning a sound claims no destination', () => {
@@ -644,6 +913,8 @@ test('auditioning a sound claims no destination', () => {
   // Patches and Backups. Nothing else on that path reads deviceSel.
   assert.doesNotMatch(fn[0], /deviceSel/,
     'auditioning needs no preset selected — it has no destination to need one');
+  // WHOLE-FILE BY NATURE: the toast is gone from the app, not merely from
+  // this handler.
   assert.doesNotMatch(app, /Choose a preset to try an instrument on it/,
     'and the toast that said otherwise is gone');
 
@@ -723,6 +994,8 @@ test('the picker caret is drawn, not typed', () => {
 
   // THE MUTATION THIS EXISTS TO CATCH: putting a character back. Any of them —
   // the original U+2304, or the commoner substitutes somebody would reach for.
+  // WHOLE-FILE BY NATURE, and the only shape it can have: a character assigned
+  // to the caret ANYWHERE in picker.js is the bug, wherever it is written.
   for (const glyph of ['\u2304', '\u25BE', '\u25BC', '\u02C5', '\u2228', 'v']) {
     assert.doesNotMatch(src, new RegExp(`caret\\.textContent\\s*=\\s*['"\`]${glyph}`),
       `the caret must not be the character ${JSON.stringify(glyph)} — a font decides where its ink sits`);
@@ -748,10 +1021,37 @@ test('the picker caret is drawn, not typed', () => {
 test('something actually opens the backup grid, and paints it from the feed', () => {
   const src = read('app.js');
 
-  assert.match(src, /SevenModalPanel\.buildGrid\(/,
-    'app.js builds the grid from the one drawing');
-  assert.match(src, /SevenModalPanel\.paintBackup\(/,
-    'and paints it');
+  // NARROWED 16 Nov 2026. These two asked whether app.js mentions buildGrid
+  // and paintBackup ANYWHERE, which is the weakest form of a consumer check:
+  // paintBackup is called in three places, so the one that matters — the
+  // repaint driven by the FEED — could have gone with the other two green.
+  // Each is now read out of the function whose job it is.
+  const opened = /const openBackupProgress = \(\) => \{([\s\S]*?)\n    \};/.exec(src);
+  assert.ok(opened, 'openBackupProgress is still recognisable');
+  assert.match(opened[0], /SevenModalPanel\.buildGrid\(/,
+    'the during view builds its grid from the one drawing');
+  const painted = /const showBackupProgress = \(ev\) => \{([\s\S]*?)\n    \};/.exec(src);
+  assert.ok(painted, 'showBackupProgress is still recognisable');
+  assert.match(painted[0], /SevenModalPanel\.paintBackup\(/,
+    'and the progress feed is what paints it');
+
+  // IT PAINTS FROM A SET OF SLOTS, NOT A COUNT (29 Nov 2026). `paintBackup`
+  // took `saved`, a count, compared against a slot index in the same
+  // expression — correct only while the run walks 0..31 with no skips, and
+  // confidently wrong the moment anything skips. modal-panel.test.js pins the
+  // arithmetic; this pins that app.js is actually handing over the set, which
+  // no unit test can see.
+  assert.match(painted[0], /done:\s*backupReached/,
+    'the feed hands over the set of slots the run has reached');
+  assert.ok(!/\bsaved:/.test(src),
+    'and nothing in app.js still paints the grid from a count — one meaning '
+    + 'per argument was the point of the change');
+  // ALL THREE CALL SITES, because the retract depends on the final one and a
+  // partial migration would light an aborted slot for ever.
+  assert.strictEqual((src.match(/paintBackup\(/g) || []).length, 3,
+    'still exactly three paints: open, feed, final');
+  assert.strictEqual((src.match(/done:\s*backupReached/g) || []).length, 3,
+    'and every one of them passes the set');
 
   // IT OPENS WHEN A RUN STARTS. The grid built in a function nothing calls is
   // the same bug one level up.
@@ -778,20 +1078,34 @@ test('something actually opens the backup grid, and paints it from the feed', ()
   // what a keyboard or screen-reader user is told about stopping a 48-second
   // run. The default is 'Close', and reverting to it would be silent: the
   // dialog would look and behave identically.
-  const opened = /const openBackupProgress = \(\) => {[\s\S]{0,1400}?\}\);/.exec(src);
-  assert.ok(opened, 'openBackupProgress still opens a modal in a recognisable way');
+  // The whole function, not a {0,1400} window from its head: the window was a
+  // distance that happened to reach the options object and would have stopped
+  // short the moment anything was added above it.
   assert.match(opened[0], /confirmLabel: ''/, 'it asks for no affirmative button');
   assert.match(opened[0], /cancelLabel: 'Cancel backup'/,
     "and the X says it cancels the backup, not 'Close'");
   // Cancelling must still MEAN cancelling — the runner's own cancel, which
   // finishes the slot in flight rather than aborting mid-read.
-  assert.match(src, /await window\.sevenAPI\.midi\.cancelBackup\(\);[\s\S]{0,200}bk-where/,
+  //
+  // NARROWED 16 Nov 2026, and this one had a live decoy: app.js calls
+  // cancelBackup in TWO places, so a file-wide `cancelBackup ... {0,200} ...
+  // bk-where` could be satisfied with the dialog's own way out gone.
+  assert.match(opened[0], /await window\.sevenAPI\.midi\.cancelBackup\(\);/,
     'leaving the dialog still cancels the run through the runner');
+  assert.match(opened[0], /bk-where/,
+    'and says so in the dialog that is still on screen');
 
-  assert.match(src, /finishBackupProgress\(ev\)/, 'backup-done closes the during view');
-  const done = /const showBackupDone = async \(ev\) => {[\s\S]{0,500}/.exec(src);
-  assert.ok(done, 'showBackupDone is still recognisable');
-  assert.match(done[0], /await finishBackupProgress\(ev\)/,
+  // ON THE backup-done EVENT, not merely somewhere in the file. The during
+  // view closing is the listener's job, and the listener is where it can be
+  // lost.
+  const doneBranch = /\} else if \(ev\.type === 'backup-done'\)([^\n]*)/.exec(src);
+  assert.ok(doneBranch, 'the backup-done branch is still recognisable');
+  assert.match(doneBranch[0], /showBackupDone\(ev\)/, 'backup-done is handled');
+  const showDone = /const showBackupDone = async \(ev\) => \{([\s\S]*?)\n    \};/.exec(src);
+  assert.ok(showDone, 'showBackupDone is still recognisable');
+  assert.match(showDone[0], /finishBackupProgress\(ev\)/,
+    'and it closes the during view');
+  assert.match(showDone[0], /await finishBackupProgress\(ev\)/,
     'and it is awaited, so the last light is on screen before the dialog goes');
 });
 
@@ -805,11 +1119,19 @@ test('something actually opens the backup grid, and paints it from the feed', ()
 // somebody reads afterwards.
 test('the backup still ends in its own dialog, with its own words', () => {
   const src = read('app.js');
-  const summary = /title: ev\.cancelled \? 'Backup cancelled' : '([^']+)'/.exec(src);
+  // NARROWED 16 Nov 2026 to showBackupDone, which is the one function that
+  // ends a run. Everything this test is about lives there — the dialog, the
+  // split it must not carry, and the connection row that must — so reading
+  // the whole file for any of them was asking a weaker question than the test
+  // is named after.
+  const fn = /const showBackupDone = async \(ev\) => \{([\s\S]*?)\n    \};/.exec(src);
+  assert.ok(fn, 'showBackupDone is still recognisable');
+  const summary = /title: ev\.cancelled \? 'Backup cancelled' : '([^']+)'/.exec(fn[0]);
   assert.ok(summary, 'the completion dialog still names itself');
   assert.strictEqual(summary[1], 'Backup completato!',
     'and it is still the Castelfidardo one');
-  assert.match(src, /backed up<br>to your computer/, 'with the count it has always carried');
+  assert.match(fn[0], /backed up<br>to your computer/,
+    'with the count it has always carried');
 
   // AND NOT THE DEDUPE SPLIT, which Daniel removed from this dialog on
   // 14 Nov 2026 as unreadable. Pinned from THIS dialog's own body rather than
@@ -832,13 +1154,20 @@ test('the backup still ends in its own dialog, with its own words', () => {
   // The split itself is not deleted. The grid lights an unchanged slot exactly
   // like a new one, so the distinction has to live somewhere; it is the
   // connection row's line.
-  assert.match(src, /counts = `\$\{ev\.unchanged\} unchanged, \$\{ev\.created\} new`/,
+  //
+  // BOTH READ OUT OF showBackupDone, and the second one had been a distance
+  // window: `connText.textContent = ev.cancelled ... {0,300} ... ${counts}`
+  // ran forward through whatever followed, and app.js writes connText in a
+  // dozen places. Asserted inside the function that owns both halves instead.
+  assert.match(fn[0], /counts = `\$\{ev\.unchanged\} unchanged, \$\{ev\.created\} new`/,
     'the split is still computed');
-  assert.match(src, /connText\.textContent = ev\.cancelled[\s\S]{0,300}\$\{counts\}/,
-    'and still shown in the connection row');
+  assert.match(fn[0], /connText\.textContent = ev\.cancelled/,
+    'and the connection row is what reports it');
+  assert.match(fn[0], /\$\{counts\} · \$\{where\}/,
+    'carrying the split and where the instrument was left');
 });
 
-// ---- Saving what you hear (out/save-what-you-hear.md §8) -------------------
+// ---- Saving what you hear (docs/save-what-you-hear.md §8) -------------------
 //
 // src/save-plan.js holds the decision and test/save-plan.test.js pins it. This
 // is the other half: that the APP is wired to that decision, and that the two
@@ -887,8 +1216,175 @@ test('the save flow shows the SAME hold instruction as the transfer', () => {
     'the instruction comes from modal-panel.js');
   assert.match(hold[0], /SevenModalPanel\.wireHoldHint/,
     'and so does the answer to pressing the picture');
+  // WHOLE-FILE BY NATURE: a second copy of the instruction anywhere in
+  // audition.js is the drift this guards against.
   assert.doesNotMatch(src, /Hold for 3 seconds/,
     'audition.js does not write its own copy of the sentence');
+});
+
+// AN ATTEMPTED OVERWRITE FORGETS THE SLOT — the app no longer knows it.
+//
+// The app started the attempt, so it knows one was made; it cannot know whether
+// the three-second hold followed, because there is no store opcode and no
+// acknowledgement. Recording the sent values would claim a store happened;
+// leaving the slot marked live claims the OLD values are current, and the row
+// then draws them at full strength under the backup's name. Forgetting is the
+// only honest answer, and the freshness work already draws it.
+//
+// `test/ui/scenarios/overwrite-forgets-slot.js` drives the real gesture, but it
+// needs the instrument and Send PC on. This is the half that runs by itself,
+// and it is three separate wires: the call, the conversion, and the delete.
+test('dismissing the hold screen forgets what the app knew about that slot', () => {
+  const aud = code(read('audition.js'));
+  const hold = /async function runHoldScreen\(([\s\S]*?)\n  \}/.exec(aud);
+  assert.ok(hold, 'runHoldScreen is still recognisable');
+  assert.match(hold[0], /deps\.forgetSlot\(slot\)/,
+    'the hold screen tells the app to forget the slot it just named');
+  // EVERY ROUTE OUT, which is only true if this sits after the one await that
+  // all of them settle. Before it, the forget would happen while the screen was
+  // still up — and the tick box is read after it, so a check on ordering
+  // against `box.checked` is the one that cannot pass by accident.
+  assert.ok(
+    hold[0].indexOf('await modal.action()') < hold[0].indexOf('deps.forgetSlot'),
+    'after the dialog is answered, so Done, the X and Escape all reach it'
+  );
+  assert.ok(
+    hold[0].indexOf('deps.forgetSlot') < hold[0].indexOf('box.checked'),
+    'and before the tick box is read — keeping a copy is a different question'
+  );
+
+  const app = code(read('app.js'));
+  // THE CONVERSION IS THE PART THAT CAN BE SILENTLY WRONG. holdSlot() hands
+  // over a 1-based slot so the dialog prints what the panel prints;
+  // verifiedSlots is keyed the way the rows are indexed. Off by one, nothing
+  // fails — the app forgets a slot nobody touched and keeps the stale one.
+  const deps = /const audition = SevenAudition\.create\(\{([\s\S]*?)\n  \}\);/.exec(app);
+  assert.ok(deps, 'the audition deps object is still recognisable');
+  assert.match(deps[0], /forgetSlot: \(slot\) => forgetSlot\(slot\.bank - 1, slot\.preset - 1\)/,
+    'app.js converts the 1-based slot to the 0-based key, in the deps it hands over');
+  const fn = /const forgetSlot = \(bank, preset\) => \{([\s\S]*?)\n  \};/.exec(app);
+  assert.ok(fn, 'forgetSlot is still recognisable');
+  assert.match(fn[0], /verifiedSlots\.delete\(`\$\{bank\}:\$\{preset\}`\)/,
+    'and the reading is actually dropped');
+  // A FORGOTTEN SLOT THAT STILL LOOKS LIVE IS THE BUG WITH AN EXTRA STEP.
+  // Nothing else re-renders on this path: with the tick box cleared the save
+  // flow answers 'stay' and writes nothing, so there is no refreshLibrary
+  // behind it.
+  assert.match(fn[0], /renderList\(\)/, 'the rows are redrawn, so the fade comes back');
+  assert.match(fn[0], /updateFreshLine\(\)/, 'and the line that counts them agrees');
+});
+
+// B7: A DRAG ASKS THE INSTRUMENT BEFORE IT WRITES.
+//
+// A bar writes the pointer's ABSOLUTE position, so a stale panel turns an aim
+// at 32 into a move from 113 to 32 — the opposite direction, by 81 (measured
+// 15 Nov 2026). The fix reads that ONE parameter at the grab.
+//
+// `test/ui/scenarios/grab-reads-param.js` proves the behaviour on hardware by
+// watching the number go stale -> TRUE -> dragged, and it needs the
+// instrument. These are the parts that run by themselves, and the timeout is
+// the one no scenario here can reach: making the instrument fail to answer
+// inside 120ms is not something a test can arrange on a working cable.
+test('grabbing a live bar reads that parameter, and cannot hang on it', () => {
+  const src = code(read('audition.js'));
+
+  const fn = /async function readBeforeDrag\(([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(fn, 'readBeforeDrag is still recognisable');
+  assert.match(fn[0], /midi\.readParam\(key\)/,
+    'it reads the one parameter being grabbed, not the whole buffer');
+  // THE RACE IS THE WHOLE GUARANTEE. Without it a lost reply leaves the press
+  // waiting forever, which is a control that sometimes does not work — worse
+  // than the rare wrong value it was protecting against (Daniel, 16 Nov).
+  assert.match(fn[0], /Promise\.race\(/,
+    'raced against a timeout, so a slow instrument cannot swallow the gesture');
+  assert.match(fn[0], /setTimeout\(\(\) => res\(null\), GRAB_READ_MS\)/,
+    'and the timeout RESOLVES rather than rejecting — carrying on is the '
+    + 'decision, not an error');
+
+  // AND THE DRAG IS WIRED TO IT. The function could be perfect and never
+  // called, which is the shape this file exists for.
+  // EVERY DRAG HANDLER, NOT THE FIRST ONE FOUND.
+  //
+  // This used to take the first `pointerdown` block and assert on it by name
+  // (`readBeforeDrag(info.key)`). On 18 Nov 2026 the expression pedal's range
+  // got a handler of its own — two parameters in one row, so the key comes
+  // off the handle rather than the row — and because it is declared first,
+  // the test started examining it and failed on a variable name while the
+  // guarantee it protects was intact in both places.
+  //
+  // THE RULE IS ABOUT ALL OF THEM: a drag reads the parameter before it
+  // writes. Matching every handler also means the next one cannot be added
+  // without this applying to it, which the single-match version allowed.
+  const downs = [...src.matchAll(
+    /el\.addEventListener\('pointerdown', async \(e\) => \{([\s\S]*?)\n  \}\);/g
+  )];
+  assert.ok(downs.length >= 2,
+    `both drag handlers are recognisable (found ${downs.length})`);
+  for (const down of downs) {
+    const body = down[0];
+    assert.match(body, /await readBeforeDrag\(/,
+      'every drag handler awaits the read before it writes');
+    // BEFORE THE FIRST WRITE, which is the entire point: reading after the
+    // press would correct the display having already sent the wrong value.
+    // The first write is the synthetic `move({ clientX: ... })` that applies
+    // the press itself.
+    const readAt = body.indexOf('readBeforeDrag');
+    const writeAt = body.indexOf('move({ clientX:');
+    assert.ok(writeAt > -1, 'the handler applies the press through move({ clientX: … })');
+    assert.ok(readAt < writeAt,
+      'and does so BEFORE the press writes anything');
+    // preventDefault cannot move below the await: it is only honoured while
+    // the event is still being dispatched. Checked PER HANDLER, inside the
+    // loop — it was a single assertion on `down[0]` outside it, which went
+    // on referring to a variable the loop replaced.
+    assert.ok(
+      body.indexOf('e.preventDefault()') < readAt,
+      'preventDefault stays above the await, where it still has an effect'
+    );
+  }
+});
+
+// ONE RULE FOR WHAT A READING DOES TO THE WORKING COPY, not two.
+test('both readers absorb an instrument value through the same function', () => {
+  const src = code(read('audition.js'));
+  const uses = src.match(/absorbOneRead\(/g) || [];
+  assert.ok(uses.length >= 3,
+    `absorbOneRead is defined and used by both readers (found ${uses.length})`);
+  // The poll must not carry its own copy of the baseline rule. Two copies
+  // drift, and the one that drifts is the one nobody is looking at.
+  const poll = /function startPanelPoll\(\) \{([\s\S]*?)\n  \}/.exec(src);
+  assert.ok(poll, 'startPanelPoll is still recognisable');
+  assert.match(poll[0], /absorbOneRead\(key, r\.value\)/,
+    'the poll goes through it');
+  assert.doesNotMatch(poll[0], /SevenDrift\.absorbPanelRead/,
+    'and does not reach past it to the decision directly');
+});
+
+// THE LIBRARY MIGRATION IS WIRED TO THE REAL PATHS.
+//
+// test/library-migrate.test.js pins the four rules against a real temporary
+// directory, and every one of them passes with the module called on paths a
+// test made up. What it cannot see is whether MAIN hands it the right ones —
+// the same split as the Telemetry `packaged` option, where a default and a
+// correct injection are identical in dev and differ in exactly the case that
+// matters. main.js cannot be required here: it pulls in Electron.
+test('main hands the migration the real userData path and the real override', () => {
+  const src = code(read('main.js'));
+  const fn = /function migrateLegacyLibrary\(\) \{([\s\S]*?)\n\}/.exec(src);
+  assert.ok(fn, 'migrateLegacyLibrary is still recognisable');
+  assert.match(fn[0], /libraryMigrate\.migrateLegacyLibrary\(\{/,
+    'it delegates rather than keeping a second copy of the logic');
+  assert.match(fn[0], /userDataDir: app\.getPath\('userData'\)/,
+    "the real userData folder, not a literal");
+  // RULE 7: a test must never write to the real library. Every test run and
+  // every UI scenario sets SEVEN_LIBRARY_DIR, and this is the wire that makes
+  // the override reach the guard. Passing it as anything else — or forgetting
+  // it — would let a scenario's launch migrate a real library.
+  assert.match(fn[0], /libraryOverride: process\.env\.SEVEN_LIBRARY_DIR \|\| null/,
+    'and SEVEN_LIBRARY_DIR reaches the guard that honours it');
+  // The copy itself must not come back into main.
+  assert.doesNotMatch(fn[0], /cpSync|renameSync/,
+    'main does no copying of its own');
 });
 
 // NAVIGATING AWAY ASKS FIRST — both doors, and before any state moves.
@@ -994,6 +1490,9 @@ test('clearing the copy box is remembered, and only for that session', () => {
   // for the rest of the run, which is the dangerous version of this change.
   // Hung on liveEdit it dies with the session and there is no clearing code to
   // lose, so nothing here may declare one.
+  // WHOLE-FILE BY NATURE, and this one most of all: the hazard IS a
+  // declaration somewhere else in the module, so a scoped denial would be
+  // blind to exactly the thing it forbids.
   assert.doesNotMatch(src, /let holdDeclined/,
     'and NOT in a module variable somebody has to remember to clear');
 
@@ -1021,4 +1520,86 @@ test('confirmLeave is silent when nothing has changed', () => {
   assert.ok(fn, 'confirmLeave is still recognisable');
   assert.match(fn[0], /if \(!liveEdit \|\| !driftNow\(\)\) return true;/,
     'no session or no drift means no dialog at all');
+});
+
+// THE BOOT LOADER IS SHOWN BY A REAL CONNECT, which no scenario can observe.
+// By the time a scenario's script runs the read has resolved, so the states
+// it checks are ones it drove itself (test/ui/scenarios/boot-loader.js says
+// so). This is the half that pins the wiring, the same split the project uses
+// for every click whose handler discards its result.
+test('the boot loader is shown before a connect and landed after it', () => {
+  const src = code(read('app.js'));
+  const tick = /async function autoConnectTick\(\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(tick, 'autoConnectTick is still recognisable');
+  const body = tick[1];
+
+  assert.match(body, /const showing = showBootLoader\(\);/,
+    'the loader is shown on the path that is about to read the instrument');
+  assert.ok(
+    body.indexOf('showBootLoader()') < body.indexOf('midi.connect()'),
+    'and shown BEFORE the read, or it would appear after the wait it explains'
+  );
+  // BOTH OUTCOMES. A read that fails still has to give the window back; a
+  // loader landed only on success leaves a bulb warming over a dead app.
+  const lands = body.match(/landBootLoader\(/g) || [];
+  assert.strictEqual(lands.length, 2,
+    `landBootLoader is called on both outcomes (found ${lands.length})`);
+  assert.match(body, /catch \(err\) \{\s*\n\s*if \(showing\) landBootLoader\(null\);/,
+    'including the failure path');
+});
+
+// ONCE PER SESSION. autoConnectTick runs every three seconds, so without a
+// latch a replugged cable would black out an app somebody is already using.
+test('the boot loader is a BOOT loader and cannot run twice', () => {
+  const src = code(read('app.js'));
+  const fn = /function showBootLoader\(\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(fn, 'showBootLoader is still recognisable');
+  assert.match(fn[1], /if \(!el \|\| !mark \|\| bootLoaderUsed\) return false;/,
+    'a second call is refused');
+  assert.match(fn[1], /bootLoaderUsed = true;/, 'and the latch is set');
+});
+
+// THE OVERLAY IS REMOVED, NOT JUST FADED. A transparent sheet left over the
+// app eats every click, which looks exactly like the app hanging.
+test('the boot loader lands on full, then hands over to the nav', () => {
+  const src = code(read('app.js'));
+  const land = /function landBootLoader\(status\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(land, 'landBootLoader is still recognisable');
+  assert.match(land[1], /classList\.add\('is-lit'\)/, 'the mark lands on full');
+  assert.match(land[1], /flyBootLoaderToNav/, 'and then flies into the nav');
+
+  const fly = /function flyBootLoaderToNav\(\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(fly, 'flyBootLoaderToNav is still recognisable');
+  assert.match(fly[1], /\.hidden = true/, 'the overlay ends up out of the flow');
+});
+
+// THE HANDOFF, WHICH IS THE WHOLE PROBLEM. One frame with neither mark
+// visible is a flash; one frame with both is a double image. The guarantee is
+// that revealing the nav ink and hiding the overlay happen in ONE SYNCHRONOUS
+// BLOCK — a browser cannot paint between two statements in the same task, so
+// this is same-frame by construction rather than by a tuned delay.
+//
+// A runtime scenario cannot check it: by the time any script looks, the frame
+// in question is long gone, and sampling for it would be a race. So the
+// property is pinned where it lives.
+test('the nav reveal and the loader hide are in the same synchronous block', () => {
+  const src = code(read('app.js'));
+  const fly = /function flyBootLoaderToNav\(\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(fly, 'flyBootLoaderToNav is still recognisable');
+  const finish = /const finish = \(\) => \{([\s\S]*?)\n      \};/.exec(fly[1]);
+  assert.ok(finish, 'the handoff still happens in one finish()');
+
+  const reveal = finish[1].indexOf("navInk.style.visibility = ''");
+  const hide = finish[1].indexOf('.hidden = true');
+  assert.ok(reveal >= 0, 'the nav ink is revealed');
+  assert.ok(hide >= 0, 'the loader is hidden');
+  assert.ok(reveal < hide,
+    'the nav mark is revealed BEFORE the loader goes, so there is never a '
+    + 'frame with neither');
+  // NOTHING MAY SEPARATE THEM. An await, a timeout or a rAF between the two
+  // yields to the compositor, and the frame in between shows one mark or
+  // none — which is exactly the flash this guards against.
+  const between = finish[1].slice(reveal, hide);
+  assert.doesNotMatch(between, /await|setTimeout|requestAnimationFrame/,
+    'with nothing between them that could yield a frame');
 });

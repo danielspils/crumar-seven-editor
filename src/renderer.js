@@ -8,8 +8,9 @@
 // View state (never persisted to a patch): callers pass a `view` object —
 //   { showRaw: bool,            raw numeric values visible on every row
 //     collapsed: {group: bool}, per-section expand/collapse
-//     bankLabel: 'Bank 1',      hardware-matching bank label for the header
-//     patchNumber: 3 }          1-based position within the bank
+//     (no bankLabel/patchNumber — the "Bank 1 · Preset 3" caption they fed
+//      was removed 17 Nov 2026 and they went with it rather than staying
+//      as view fields nobody reads) }
 
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -29,6 +30,14 @@
   // Only instruments: the modeled engines and the sampled sets the connected
   // unit has. Not patches — a patch is a set of SETTINGS, and this control
   // changes which instrument plays them.
+  // The same shape as .fx-chevron and the picker's caret, in its own constant
+  // so the two step buttons cannot drift apart. CSS rotates it; the path
+  // itself always points down, which is why its optical centre is its box
+  // centre in every rotation.
+  const STEP_CHEVRON = '<svg viewBox="0 0 14 9" width="13" height="8" aria-hidden="true">'
+    + '<path d="M2 2 L7 7 L12 2" fill="none" stroke="currentColor" stroke-width="2" '
+    + 'stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
   function soundCarousel(patch, view) {
     const art = soundArt();
     const sounds = (view && view.sounds) || [];
@@ -41,42 +50,121 @@
     const at = view.carouselAt == null ? home : ((view.carouselAt % sounds.length) + sounds.length) % sounds.length;
     const wrap = (i) => sounds[((i % sounds.length) + sounds.length) % sounds.length];
     // No label on the face. A name pill in the middle covered the very
-    // instrument it named, and the ones on the neighbours crowded the panel —
-    // so the SOUND ENGINE heading does the naming instead, following whatever
-    // is in the centre (Daniel, 2026-08-12). data-car-name stays: it is how a
-    // click knows which sound it means.
+    // instrument it named, and the ones on the neighbours crowded the panel.
+    //
+    // THE NAMING WAS GIVEN TO THE SOUND ENGINE HEADING on 2026-08-12, "following
+    // whatever is in the centre". THAT PART IS REVERSED (18 Nov 2026): the
+    // heading names what the instrument holds and never moves, because the
+    // parameter rows beneath it cannot follow. The CAPTION under the stack
+    // does the naming while you turn — see `.car-count` below.
+    //
+    // data-car-name stays: it is how a click knows which sound it means.
     // The art key rides along so CSS can treat a shape differently — a wide,
     // flat instrument fitted to the box's WIDTH ends up short, and standing it
     // on the floor line leaves it sitting low against instruments that have
     // legs (Daniel, 2026-08-12).
-    const face = (s, cls) =>
+    const face = (s, cls, extra = '') =>
       `<span class="car-face ${cls}" data-car-name="${esc(s.name)}" ` +
       `data-car-art="${esc(art.artKeyFor(s.name, s.sampled))}">` +
-      `${art.iconFor(s.name, s.sampled)}</span>`;
+      `${art.iconFor(s.name, s.sampled)}${extra}</span>`;
     const here = wrap(at);
     const moved = here.name !== patch.soundName;
+    // OFFLINE IT IS A BROWSER, NOT A CONTROL (Daniel, 18 Nov 2026).
+    // One flag, read three times below: the cards are marked unverified,
+    // Select is not offered, and nothing claims an engine changed.
+    const unverified = !(view && view.connected);
     return (
-      `<div class="engine-art engine-carousel${moved ? ' has-moved' : ''}" data-carousel>` +
-      // FIVE faces, not three. The two beyond the edges are invisible at rest
-      // and exist only so the turn has something to roll IN with: with three,
-      // the clicked picture moved to the middle and the side it came from was
-      // left empty, which reads as two images swapping rather than a wheel
-      // going round (Daniel, 2026-08-12).
+      `<div class="engine-art engine-carousel${moved ? ' has-moved' : ''}` +
+      `${unverified ? ' is-unverified' : ''}" data-carousel>` +
+      // A DEPTH STACK, NOT A SIDE-PEEK WHEEL (Daniel, 18 Nov 2026, from a
+      // measured and approved prototype). The current sound is front and
+      // centre; the next two sit BEHIND it, offset up and to the right,
+      // scaled down and dimmed.
       //
-      // No arrows either: the neighbours ARE the targets. An arrow is a control
-      // pointing at a thing you could point at yourself, sitting on top of the
-      // very picture it scrolls.
-      face(wrap(at - 2), 'is-far is-far-prev') +
-      face(wrap(at - 1), 'is-peek is-prev') +
-      face(here, 'is-hero') +
-      face(wrap(at + 1), 'is-peek is-next') +
-      face(wrap(at + 2), 'is-far is-far-next') +
-      // Under the wheel, and only while the middle is something other than
-      // what the instrument holds: with nothing to install, a Select button
-      // would be a control that does nothing.
+      // THE WHOLE POINT IS THAT IT DRAWS INSIDE ITS OWN CELL. The wheel's
+      // neighbours were painted OUTSIDE .engine-stage on purpose, and
+      // everything that cost came from that: a clearance bar measured per
+      // window width so the left peek did not land on Save patch, a
+      // document-level pointermove test to decide whether the wheel was open,
+      // and a media query that hid the peeks below 1031px — which took the
+      // only way of turning the wheel with them. None of that is needed by a
+      // stack, and all of it is gone rather than left inert.
+      //
+      // FOUR FACES, in depth order back to front. Three are visible at rest;
+      // the fourth is the card that arrives from the LEFT when the stack is
+      // stepped backwards, parked off-screen until then. It exists for the
+      // same reason the old wheel carried faces beyond its edges: a turn
+      // needs something to roll in with, or it reads as two pictures swapping.
+      //
+      // DOM ORDER IS PAINT ORDER HERE. These are absolutely positioned with
+      // no z-index of their own, so the front card must come LAST or the two
+      // behind it would paint over the thing they sit behind.
+      face(wrap(at - 1), 'is-waiting') +
+      face(wrap(at + 2), 'is-after') +
+      face(wrap(at + 1), 'is-next') +
+      // THE CARD IS THE CONTROL (Daniel, 18 Nov 2026). Clicking the front
+      // card loads it, and the chip is the affordance that says so — sitting
+      // ON the card, so nothing below it moves when it appears. It replaces
+      // the Select button that sat under the stack.
+      //
+      // RENDERED ONLY WHEN THE ACTION EXISTS, which is the whole of rule 5:
+      // no chip when the front card is already what is loaded (`moved`), and
+      // none offline (`unverified`), because nothing can be sent with no
+      // instrument attached. The absence IS the signal — it is how a player
+      // can tell they are home.
+      //
+      // IT IS IN THE DOM ONLY WHEN IT COULD BE PRESSED, rather than hidden
+      // by CSS: a chip that exists and is transparent is a thing a later
+      // rule can reveal by accident, and this one must never appear offline.
+      face(here, 'is-front',
+        moved && !unverified ? '<span class="car-load">Load</span>' : '') +
+      // THE CHEVRONS ARE THE ONLY HIT TARGETS NOW. On the wheel a click
+      // landed on a peek, and the chevrons existed ONLY below 1031px as a
+      // replacement for peeks that were hidden there. A stacked card is
+      // mostly covered by the one in front of it, so there is nothing
+      // reliable to aim at — the chevrons become the control at every width
+      // and the media query that hid them is gone with the one that hid the
+      // peeks.
+      //
+      // The chevron is the app's geometric one, rotated by CSS. Not a font
+      // glyph: see picker.js for the two rounds that cost, and .fx-chevron for
+      // the first.
+      `<button type="button" class="car-step is-step-prev" data-car-step="-1"` +
+      ` aria-label="Previous" title="Previous">${STEP_CHEVRON}</button>` +
+      `<button type="button" class="car-step is-step-next" data-car-step="1"` +
+      ` aria-label="Next" title="Next">${STEP_CHEVRON}</button>` +
+      // WHERE YOU ARE IN THE LIST. The wheel gave no sense of place — the
+      // peeks showed two neighbours and nothing said how many there were or
+      // how far along you had come — and the stack gives no more. This is
+      // what replaces it (Daniel, 18 Nov 2026).
+      //
+      // 1-BASED, because it is for a person counting instruments, not an
+      // index. The same `at` the faces are drawn from, so it cannot drift.
+      // `fresh` IS THE FRESHNESS LINE'S OWN CLASS, not a copy of its values:
+      // Daniel asked for the same type, and sharing the rule is the only way
+      // "the same" stays true when one of them is next edited.
+      //
+      // A CAPTION ONLY WHILE IT IS NEEDED (Daniel, 18 Nov 2026). It used to
+      // be "15 of 24" at all times. Nothing is drawn while the front card IS
+      // the loaded sound — the header already names it, and a second copy of
+      // the name with a count after it is noise under a picture that is not
+      // asking anything. The moment the front card differs, one line appears
+      // and carries BOTH facts: which instrument you are looking at and how
+      // far along the list you have come.
+      //
+      //     Combo Piano · 15 of 24
+      //
+      // THE DOT IS ITS OWN SPAN so it can be dimmer than either side: it is
+      // punctuation between two facts, not a third one.
       (moved
-        ? '<button type="button" class="car-select" data-car-select>Select</button>'
+        ? `<span class="car-count fresh">${esc(here.name)}` +
+          `<span class="car-count-dot"> · </span>` +
+          `${at + 1} of ${sounds.length}</span>`
         : '') +
+      // THE SELECT BUTTON IS GONE. It sat under the stack and appeared when
+      // the front card differed — which meant the block below it moved as
+      // soon as you turned. The chip on the card does the same job without
+      // taking any layout: see the `face(here, 'is-front', …)` call above.
       `</div>`
     );
   }
@@ -86,7 +174,13 @@
   // `invert` marks inverted logic: veq_byp is EQ *Bypass* — 1 means bypassed,
   // i.e. the EQ is OFF, so its pill and dimming read the opposite way.
   const FX_SECTIONS = [
-    { title: 'Master Volume / EQ', group: 'efx_veq', sw: 'veq_byp', invert: true },
+    // "VOLUME / EQ", not "MASTER VOLUME / EQ" (Daniel, 18 Nov 2026): this is
+    // the longest title in the chain and it squeezed the summary beside it
+    // down to "V...". The summary is `flex: 1` with a zero basis, so it gets
+    // only what the title leaves. The schema's own label for the group is
+    // "Master volume + EQ" and is deliberately NOT changed — that is the
+    // group's identity on the wire, this is its display name in the chain.
+    { title: 'Volume / EQ', group: 'efx_veq', sw: 'veq_byp', invert: true },
     { title: 'FX1', group: 'efx_fx1', sw: 'fx1_sw' },
     { title: 'FX2', group: 'efx_fx2', sw: 'fx2_sw', fx2: true },
     { title: 'Amp Simulator', group: 'efx_amp', sw: 'amp_sw' },
@@ -99,6 +193,38 @@
   // parameter rows would state the same fact twice. Display-only filter — the
   // values are still stored and backed up.
   const SWITCH_KEYS = new Set(['veq_byp', 'fx1_sw', 'fx2_sw', 'amp_sw', 'rev_sw', 'pad_sw']);
+
+  // NOT DRAWN, BECAUSE NOBODY CAN HEAR THEM (Daniel, 18 Nov 2026: "If they
+  // don't work... they're confusing to me"). Each of these takes a write,
+  // echoes it, and holds it on a fresh read — and changes nothing audible.
+  // The evidence, its limits, and what is still unknown are in docs/DEVICE.md
+  // under "FIVE SAMPLE-PLAYER PARAMETERS TAKE, ECHO AND HOLD"; this list does
+  // not restate it.
+  //
+  // `dly_mf` AND `dly_ml` ARE DELIBERATELY NOT HERE. They look like members of
+  // this family — inaudible on three occasions, taking and holding on the wire
+  // — and they were briefly added. The manual supplies a mechanism the test
+  // never controlled for: they are CEILINGS on how far DEPTH can push feedback
+  // and level, so with DEPTH low, moving one changes nothing and the
+  // observation is what it should be. **Unknown is not dead**, and hiding a
+  // working control on an untested premise is worse than showing one that does
+  // nothing. See DEVICE.md for the experiment that would settle it.
+  //
+  // A DISPLAY DECISION AND NOTHING ELSE — exactly like SWITCH_KEYS above. The
+  // values are still stored, still read, still written, still saved and still
+  // backed up; a patch round-trips through the library with all five intact
+  // (test/format.test.js). Hiding a row must never become dropping a value:
+  // that would quietly rewrite somebody's preset on the next transfer.
+  //
+  // ONE LIST, ONE PLACE. If a firmware update ever hooks them up, deleting a
+  // line here is the whole change.
+  const INAUDIBLE_KEYS = new Set([
+    'rom_p03',   // Filter
+    'rom_p04',   // Velocity
+    'rom_p05',   // Piano Harp
+    'rom_p08',   // Rel. Smp. Level
+    'rom_p09',   // Ped. Smp. Level
+  ]);
 
   // Sound → engine group. Any sampled sound (incl. a missing one) is the sample
   // player; modeled sounds map by name.
@@ -182,6 +308,38 @@
       const factory = defaultFor(p, soundName);
       const isDefault = factory !== null && value === factory;
       const pct = p.max > 0 ? Math.max(0, Math.min(100, (value / p.max) * 100)) : 0;
+      // THE EXPRESSION PEDAL'S ESTIMATED EFFECT ON THIS ROW, if the pedal
+      // drives it and has moved this session. MODELLED, NOT MEASURED — see
+      // pedalEstimates.
+      //
+      // THE FILL MOVES AND THE CIRCLE STAYS (Daniel, 18 Nov 2026). The row
+      // already has two marks and they already mean the right things: the FILL
+      // is how much there is, the CIRCLE is where the value is set. So the
+      // pedal drives the fill and the circle holds the stored value — no third
+      // symbol, and the number on the right stays the stored one.
+      //
+      // The first version drew a dotted line beside an unchanged fill, which
+      // put three marks on a 6px bar to say two things.
+      //
+      // THE FILL IS HATCHED WHILE THE PEDAL OWNS IT, because a solid fill is
+      // this row's most authoritative-looking element and this value is a
+      // model resting on an assumed linear mapping (docs/DEVICE.md). The
+      // texture is the hedge; see docs/DESIGN.md.
+      //
+      // ONLY THE PLAIN CONTINUOUS BAR. All eight destinations exp_fn can name
+      // are 0..127 continuous parameters — checked against the schema, and the
+      // seven bipolar parameters are engine detunes the pedal cannot reach —
+      // so the bipolar branch above is deliberately left alone rather than
+      // carrying a case nothing can produce.
+      const estVal = view && view.pedalEst ? view.pedalEst[p.key] : null;
+      const estPct = estVal != null && p.max > 0
+        ? Math.max(0, Math.min(100, (estVal / p.max) * 100))
+        : null;
+      const pedalCls = estPct != null ? ' is-pedal' : '';
+      const pedalTitle = estPct != null
+        ? ` title="Expression pedal: about ${estVal} — estimated, not read from the Seven.`
+          + ` The circle marks the stored ${value}."`
+        : '';
       const label = p.values && p.values[value] != null ? p.values[value] : null;
       // Conditional/inert overlay (docs/DESIGN.md item: show when a parameter
       // is inert rather than pretending it applies).
@@ -308,12 +466,16 @@
       }
       // CONTINUOUS: plain left-origin bar.
       return (
-        `<div class="param ${unset ? 'is-unset' : (isDefault ? 'is-default' : 'is-changed')}${inertCls}${liveCls}" ${attrs}>` +
+        `<div class="param ${unset ? 'is-unset' : (isDefault ? 'is-default' : 'is-changed')}${inertCls}${liveCls}${pedalCls}" ${attrs}>` +
         `<span class="param-label"${labelTitle}>${labelHtml}</span>` +
-        `<span class="param-bar"><span class="param-bar-fill" style="width:${pct}%"></span>` +
+        `<span class="param-bar"${pedalTitle}>` +
+        // THE FILL IS THE PEDAL'S while it is driving this row, and the stored
+        // value's otherwise. One element, one meaning at a time.
+        `<span class="param-bar-fill" style="width:${estPct != null ? estPct : pct}%"></span>` +
         // A mark AT the value: something to aim a drag at, and the only way a
         // value of zero shows at all — an empty fill and an empty bar look the
-        // same otherwise.
+        // same otherwise. IT NEVER MOVES FOR THE PEDAL: on a driven row it is
+        // the only thing still showing what the patch holds.
         `<span class="param-bar-knob" style="left:${pct}%"></span></span>` +
         `<span class="param-value">${unset ? '\u2014' : String(value)}</span>` +
         `</div>`
@@ -334,12 +496,57 @@
       const dLo = defaultFor(p, patch.soundName);
       const dHi = defaultFor(partner, patch.soundName);
       const bothDefault = dLo !== null && dHi !== null && mn === dLo && mx === dHi;
+      // EDITABLE SINCE 18 Nov 2026. It was a readout — "an amber min→max
+      // display instead of a broken-looking pair of bars" — and was never
+      // wired, which left it the ONLY parameter row in the app that could not
+      // be changed.
+      //
+      // THAT MATTERED MORE THAN IT LOOKED: the manual gives no front-panel
+      // route to the pedal's Function or Range, so they are editor-only
+      // parameters. Until this, the only way to change the range was Crumar's
+      // web editor — the thing this app exists to replace.
+      //
+      // EACH HANDLE CARRIES ITS OWN KEY, because the row holds two parameters
+      // and every other row holds one. The usual rowKeyOf() reads data-key off
+      // the row, which cannot say which of the two a press meant; the drag
+      // reads data-range-key off the handle instead.
+      //
+      // AND THE HANDLES ARE NOT CLAMPED TO EACH OTHER. min above max is legal
+      // — the manual says it reverses the pedal's direction, which is what the
+      // amber readout is for — and min EQUAL to max is reachable too, so the
+      // pedal can be given no travel at all. Clamping would quietly delete
+      // both states.
+      const live = view && view.live;
       return (
-        `<div class="param param-range ${bothDefault ? 'is-default' : 'is-changed'}">` +
+        `<div class="param param-range ${bothDefault ? 'is-default' : 'is-changed'}`
+        + `${live ? ' is-live' : ''}" data-key="${p.key}" data-max="${p.max}">` +
         `<span class="param-label">Range</span>` +
-        `<span class="param-rangebar"><span class="range-fill" style="left:${loPct}%;width:${widthPct}%"></span>` +
-        `<span class="range-handle" style="left:${(mn / p.max) * 100}%"></span>` +
-        `<span class="range-handle" style="left:${(mx / p.max) * 100}%"></span></span>` +
+        `<span class="param-rangebar" data-range-max="${p.max}">` +
+        `<span class="range-fill" style="left:${loPct}%;width:${widthPct}%"></span>` +
+        // WHERE THE PEDAL IS, when it has said so. The Seven sends its raw
+        // position as CC 11 (docs/DEVICE.md), and this track is already
+        // 0..127 — so the mark is placed by the same arithmetic as the
+        // handles and NOTHING IS INFERRED. A mark on the destination
+        // parameter's bar would need the instrument's own mapping, which
+        // cannot be read or checked from here.
+        //
+        // null, NOT ZERO, when the pedal has not moved this session: drawing
+        // an unheard pedal at the heel would be a claim rather than a
+        // reading.
+        //
+        // THE 127 IS THE CC'S RANGE, not this track's, and they agree only
+        // because exp_mn and exp_mx both have max 127 in the schema — the
+        // handles below divide by p.max. If a range parameter ever had a
+        // different max, the CC fraction would have to be mapped into the
+        // track rather than used as it is.
+        (view && view.pedalPos != null
+          ? `<span class="pedal-pos" style="left:${(view.pedalPos / 127) * 100}%"`
+            + ` title="Expression pedal: ${view.pedalPos}" aria-hidden="true"></span>`
+          : '') +
+        `<span class="range-handle" data-range-key="${p.key}" data-range-end="min"`
+        + ` title="Range min. (${mn})" style="left:${(mn / p.max) * 100}%"></span>` +
+        `<span class="range-handle" data-range-key="${partner.key}" data-range-end="max"`
+        + ` title="Range max. (${mx})" style="left:${(mx / p.max) * 100}%"></span></span>` +
         `<span class="param-value${reversed ? ' range-reversed' : ''}"` +
         (reversed ? ` title="Reversed: min is above max, which reverses the pedal action (manual)"` : '') +
         `>${mn}→${mx}</span>` +
@@ -369,7 +576,8 @@
     };
 
     function rowsFor(group, patch, view) {
-      let params = byGroup(group).filter((p) => !SWITCH_KEYS.has(p.key));
+      let params = byGroup(group)
+        .filter((p) => !SWITCH_KEYS.has(p.key) && !INAUDIBLE_KEYS.has(p.key));
       const order = DISPLAY_ORDER[group];
       if (order) {
         params = params.slice().sort((a, b) => {
@@ -385,19 +593,12 @@
             const partner = byKey.get(p.pairMax);
             if (partner) return renderRangeRow(p, partner, patch, view);
           }
-          // rom_p05 "Piano Harp" does nothing unless the loaded sample is a
-          // piano (manual) — show it as inert instead of pretending it applies.
-          const opts =
-            p.key === 'rom_p05' && !/piano|grand|upright/i.test(patch.soundName || '')
-              ? {
-                inertReason: {
-                  mark: 'not used',
-                  why: 'This control only does something when the loaded sample is a ' +
-                    'piano. The Seven still stores a value for it.',
-                },
-              }
-              : undefined;
-          return paramRow(p, patch.params[p.key], view, opts, patch.soundName);
+          // rom_p05 "Piano Harp" USED TO RENDER HERE AS INERT on a non-piano
+          // sample, on the manual's say-so. That treatment is gone with the
+          // row: it is in INAUDIBLE_KEYS now and hidden on EVERY sound, for a
+          // different and stronger reason — measured on hardware rather than
+          // read in a document, and silent on piano samples too (DEVICE.md).
+          return paramRow(p, patch.params[p.key], view, undefined, patch.soundName);
         })
         .join('');
     }
@@ -406,24 +607,37 @@
       const group = engineGroupFor(patch);
       const label = groupLabels[group] || group;
       const missing = isMissing(patch);
-      // What the heading names: the carousel's centre when it has been turned
-      // away from the loaded sound, otherwise the loaded sound itself. A
-      // candidate is muted — the instrument is not playing it yet.
-      const shownSound = (() => {
-        const sounds = (view && view.sounds) || [];
-        if (view && view.carouselAt != null && sounds.length) {
-          const i = ((view.carouselAt % sounds.length) + sounds.length) % sounds.length;
-          const s = sounds[i];
-          if (s && s.name !== patch.soundName) {
-            const g = engineGroupFor({ soundName: s.name, sampled: s.sampled });
-            return {
-              name: s.name, sampled: !!s.sampled, candidate: true,
-              label: groupLabels[g] || g,
-            };
-          }
-        }
-        return { name: patch.soundName, sampled: !!patch.sampled, candidate: false, label };
-      })();
+      // THE HEADING NAMES WHAT THE INSTRUMENT HOLDS. It does not follow the
+      // stack (Daniel, 18 Nov 2026).
+      //
+      // IT USED TO, AND THAT WAS THE BUG: with slot 2 (Reed Piano) selected
+      // and sounding, paging the stack to card 5 made this heading read "DX
+      // Synth Piano / DX Digital E.P." while the Seven was still playing the
+      // Reed. Nothing had been loaded. The panel named a sound the instrument
+      // was not making.
+      //
+      // THE PARAMETER LIST BELOW BELONGS TO THIS HEADING and cannot follow —
+      // the rows are the loaded patch's values, read from the instrument. A
+      // heading that previews while the rows underneath do not is not a
+      // preview, it is two different sounds stacked on top of each other with
+      // one name between them. That is why Daniel considered letting the
+      // header preview and rejected it, and why the caption under the stack
+      // exists at all: the caption is the thing that is allowed to move.
+      //
+      // The `candidate` muting was the old preview's marker — "the instrument
+      // is not playing it YET". There is no longer any state in which this
+      // heading names something unplayed, so it is always false. REPORTED,
+      // NOT TIDIED: `.engine-sound.is-candidate` in index.html is now
+      // unreachable, and deleting a style on the strength of one reading is a
+      // decision rather than a clean-up.
+      //
+      // NOTE FOR ANYONE RESTORING THE PREVIEW: `moved` in soundCarousel
+      // compares the front card against `patch.soundName`, NOT against this
+      // heading, so the caption and the LOAD chip are unaffected by what is
+      // written here. They were checked when this was fixed.
+      const shownSound = {
+        name: patch.soundName, sampled: !!patch.sampled, candidate: false, label,
+      };
       // Some sounds answer to only part of the keyboard — the modeled
       // Wurlitzer and the Vibraphone among them. Nothing on the wire says so
       // (see schema/key-ranges-1.37.json), so this draws only what has been
@@ -450,10 +664,22 @@
         );
       };
 
-      const pos =
-        view && view.bankLabel
-          ? `<div class="engine-pos">${esc(view.bankLabel)} · Preset ${view.patchNumber}</div>`
-          : '';
+      // THE "Bank N · Preset M" LINE IS GONE (Daniel, 17 Nov 2026).
+      //
+      // The identity block is one tight group now — name, sub-line, Save
+      // patch — and this was the third of four lines in it. It had to go for
+      // the group to read as a group.
+      //
+      // IT WAS ALSO LARGELY A REPEAT. The left pane shows the selected row,
+      // so a player looking at this block can already see which slot it came
+      // from; stating it again here is the same fact in two places, and the
+      // one in the list is the one they navigated with.
+      //
+      // THE PROVENANCE IS NOT LOST. It stays in the patch file, and the
+      // detail pane's own actions still know the slot — this was a caption,
+      // not the record. view.bankLabel and view.patchNumber went with it
+      // rather than being left as fields nobody reads.
+      //
       // The badge alone says Modeled/Sampled; the description line is the group
       // label only, so it never re-states the badge's word.
       return (
@@ -475,22 +701,46 @@
         // recognisably the same thing.
         // Guarded: renderer.js is loaded in Node by the unit tests, where
         // there is no window and no art module.
+        // THE STAGE: a fixed box the picture lives inside and cannot leave.
+        // Whatever is in the middle — a tall upright, a flat stack of synths —
+        // is fitted to it, and the neighbours that slide out on hover are
+        // CLIPPED to it now (Daniel, 2026-11-15). They used to be drawn
+        // outside, which is what let them cross the parameter rows.
+        '<div class="engine-stage">' +
         (soundArt()
-          // CONNECTED, OR IT IS A PICTURE. The wheel changes what the instrument
-          // is playing, so with nothing plugged in it can do exactly one thing:
-          // say "Connect the Seven". A control whose only outcome is a refusal
-          // is a dead end dressed as an offer.
+          // A BROWSER OFFLINE, A CONTROL CONNECTED (Daniel, 18 Nov 2026).
           //
-          // AND OFFLINE IT WOULD BE WRONG, not merely inert. soundList falls
-          // back to schema.sounds when no unit is attached — this BUILD's 24,
-          // not the player's instrument — so it would offer sounds their Seven
-          // does not have and hide ones it does. A claim about hardware needs
-          // hardware; that rule applies to a control as much as to a badge.
+          // THIS USED TO REQUIRE A CONNECTION and fall back to a flat
+          // picture. The reasoning was sound and is only half-retired, so it
+          // is kept: "the wheel changes what the instrument is playing, so
+          // with nothing plugged in it can do exactly one thing — say
+          // 'Connect the Seven'. A control whose only outcome is a refusal
+          // is a dead end dressed as an offer." And: soundList falls back to
+          // schema.sounds with no unit attached — this BUILD's 24, not the
+          // player's instrument — so it would offer sounds their Seven does
+          // not have and hide ones it does.
           //
-          // THE CONDITION IS CONNECTEDNESS, never sounds.length. The schema
-          // fallback is exactly what made an offline app look like a populated
-          // device, which is how the plain variant quietly lost its subject.
-          ? (view && view.canPickSound && view.connected
+          // WHAT CHANGED IS THE REASON TO SHOW IT AT ALL. Daniel demonstrates
+          // the app without a Seven to hand, and a control that cannot be
+          // shown is hard to explain. So it renders, and the two objections
+          // above are answered rather than overruled:
+          //
+          //   THE REFUSAL IS REMOVED, NOT HIDDEN. Picking is not offered
+          //   offline — no Select button, no selection state, no heading
+          //   that renames itself. Turning is the whole of what works, and
+          //   turning sends nothing and claims nothing. There is no gesture
+          //   that appears to act and silently does not.
+          //
+          //   THE CLAIM IS WITHDRAWN. Every card is drawn in the app's
+          //   unverified treatment — the same fade the stale bank rows wear
+          //   — because the list IS this build's schema and not a reading of
+          //   anybody's instrument. The app shows what it believes and marks
+          //   what it has not confirmed.
+          //
+          // `canPickSound` STILL GATES IT, and still means what it meant: a
+          // patch whose sound could be changed if there were something to
+          // change it on. What no longer gates it is `connected`.
+          ? (view && view.canPickSound
             // THE SAME CONTROL FOR A LIBRARY PATCH AS FOR A PRESET. It was not
             // always: from 2026-08-12 a library patch got a flat picture and a
             // tooltip instead, and the comment that stood here gave two
@@ -518,11 +768,11 @@
             : `<div class="engine-art"${view && view.noPickReason ? ` title="${esc(view.noPickReason)}"` : ''}>` +
               `${soundArt().iconFor(patch.soundName, patch.sampled)}</div>`)
           : '') +
+        '</div>' +
         // Name, description and slot in a column, with the instrument BESIDE
         // them rather than above: stacked, the picture pushed every parameter
         // down the page, and the parameters are what the view is for.
         `<div class="engine-sub"><span class="engine-group">${esc(shownSound.label)}</span></div>` +
-        pos +
         // Saving belongs to the sound, so it sits with it. Above the panel it
         // pushed BOTH columns down; here only the parameters move.
         (view && view.saveBar
@@ -578,15 +828,23 @@
       }
     }
 
+    // WHEN FX1 RUNS PEDAL WHA-WHA, THE PEDAL IGNORES ITS exp_fn ASSIGNMENT —
+    // the wha always takes priority (manual). Index 3 = Pedal Wha-Wha per the
+    // fx1_md values (valuesUnverified — if that mapping is wrong on the
+    // device, everything downstream of this is wrong for the same mode).
+    //
+    // ONE TEST, TWO READERS. renderSection dims the Expression Pedal tray by
+    // it and pedalEstimates refuses to place a mark by it. A second copy of
+    // `fx1_md === 3` would let the two drift, and the failure would be the app
+    // contradicting itself on one screen — a tray saying the assignment is
+    // ignored above a row still wearing the pedal's hatching.
+    const whaHasThePedal = (params) => !!params && params.fx1_md === 3;
+
     function renderSection(section, patch, view) {
       // Inverted switches (veq_byp): value 1 means the section is OFF.
       const off = section.sw != null &&
         patch.params[section.sw] === (section.invert ? 1 : 0);
-      // When FX1 runs Pedal Wha-Wha, the pedal IGNORES its exp_fn assignment —
-      // the wha always takes priority (manual). Index 3 = Pedal Wha-Wha per
-      // the fx1_md values (valuesUnverified — if that mapping is wrong on the
-      // device, this dims for the wrong mode).
-      const whaOverride = section.group === 'pdl_exp' && patch.params.fx1_md === 3;
+      const whaOverride = section.group === 'pdl_exp' && whaHasThePedal(patch.params);
       const collapsed = !!(view && view.collapsed && view.collapsed[section.group]);
       // The body is ALWAYS in the DOM — expand/collapse is a CSS class toggled
       // by app.js without re-rendering, so height/opacity/chevron can animate.
@@ -598,10 +856,23 @@
         else if (md === 3) rows += rowsFor('efx_dly', patch, view); // Delay
       }
       // Say WHY the section is dimmed when it's an override, not a bypass.
+      // IT NAMES WHERE CONTROL WENT, not only that this assignment lost.
       if (whaOverride) {
         rows =
-          `<div class="fx-inert-banner">FX1 is set to Pedal Wha-Wha — the wha takes priority and this assignment is ignored.</div>` +
+          `<div class="fx-inert-banner">FX1 is set to Pedal Wha-Wha — the pedal is controlling the wha, and this assignment is ignored.</div>` +
           rows;
+      }
+      // AND THE TRAY THAT HAS THE PEDAL SAYS SO. Until now the Expression
+      // Pedal tray explained itself while the tray actually being driven said
+      // nothing, so control went somewhere and nothing on screen named it.
+      //
+      // A STATEMENT, NOT AN INERT BANNER, and it has its own class for that
+      // reason: FX1 is WORKING. `.fx-inert-banner` sits in a dimmed section
+      // and reads as "this is disabled" — reusing it here would say the
+      // opposite of the truth about FX1, which is not dimmed and must not
+      // become dimmed.
+      if (section.group === 'efx_fx1' && whaHasThePedal(patch.params)) {
+        rows = `<div class="fx-note">The expression pedal is controlling this wha.</div>` + rows;
       }
       return (
         `<div class="fx-section${off || whaOverride ? ' dimmed' : ''}${collapsed ? ' collapsed' : ''}" data-group="${section.group}">` +
@@ -615,8 +886,19 @@
         `<span class="fx-summary">${esc(sectionSummary(section, patch))}</span>` +
         // The pill is a control, but it renders DEVICE state only — app.js never
         // flips it from a click (see docs/DESIGN.md).
+        //
+        // `data-switch-value` IS THE RAW VALUE, AND THAT IS THE WHOLE POINT OF
+        // IT (5 Dec 2026). The first press of a pill on a patch that is not
+        // yet live has to be replayed once the session opens, and the value to
+        // replay cannot come from the app's belief — there is no live session
+        // to hold one. It comes from what is rendered, which is device state.
+        //
+        // NOT from the ON/OFF text and not from `aria-pressed`: both carry the
+        // DISPLAYED sense, and `veq_byp` is inverted — `off` above is true when
+        // the raw value is 1. Reading either of them would send the right byte
+        // for five sections and the wrong one for the EQ.
         (section.sw != null
-          ? `<button type="button" class="fx-state ${off ? 'off' : 'on'}" data-switch="${section.sw}" aria-pressed="${!off}">${off ? 'OFF' : 'ON'}</button>`
+          ? `<button type="button" class="fx-state ${off ? 'off' : 'on'}" data-switch="${section.sw}" data-switch-value="${patch.params[section.sw]}" aria-pressed="${!off}">${off ? 'OFF' : 'ON'}</button>`
           : '') +
         `</div>` +
         `<div class="fx-body"><div class="fx-body-inner"><div class="params">${rows}</div></div></div>` +
@@ -624,7 +906,121 @@
       );
     }
 
+    // WHERE THE PEDAL IS PUTTING THE PARAMETER IT DRIVES — AN ESTIMATE, AND
+    // THE ONLY HONEST WORD FOR IT IS MODELLED (Daniel, 18 Nov 2026).
+    //
+    // THE APP CANNOT READ THIS. Measured on hardware: the destination
+    // parameter is NOT modulated — `veq_vol` read 127 with the pedal at the
+    // heel and 127 held at the toe — and CC 11 carries the pedal's RAW
+    // position, ignoring exp_mn/exp_mx (docs/DEVICE.md). So the instrument
+    // never transmits the value it is applying, and nothing here is a reading.
+    //
+    //     estimate = exp_mn + (cc11 / 127) * (exp_mx - exp_mn)
+    //
+    // THAT FORMULA ASSUMES THE SEVEN MAPS LINEARLY, which is probable and is
+    // NOT verifiable from this side of the cable. Its linearity, its rounding,
+    // and whether it uses the pedal's full travel are all unverified — see
+    // docs/DEVICE.md for what verifying it would take. The mark is therefore
+    // drawn DIFFERENTLY from the stored value's solid one, and the number in
+    // the row stays the STORED value: the pedal modulates, it does not edit,
+    // and a bar that followed it would make Save patch write a lie.
+    //
+    // THE OPERANDS ARE NOT SORTED. exp_mn above exp_mx is legal and reverses
+    // the pedal's direction (the manual says so, and it is surfaced in the
+    // range row); subtracting in the written order handles that for free,
+    // while a min/max pair would silently un-reverse it.
+    //
+    // exp_fn's ten values are the device's own display strings, harvested in
+    // the 0x23 sweep of 2026-08-09 and stored in the schema. TWO OF THEM DRIVE
+    // TWO ROWS — "FX 1 + 2 Depth" and "FX 1 + 2 Rate" — so this answers with a
+    // key-to-estimate map rather than one key.
+    //
+    // THE KEYS ARE NOT WHAT exp_fn CALLS THEM. The function list says "Rate";
+    // the parameters are `fx1_sp`/`fx2_sp`, labelled "Speed" (and "Time" when
+    // the FX2 mode is Delay). pedal-position-probe.js carried `fx1_rt`/`fx2_rt`
+    // in its own copy of this map, which exist nowhere in the schema — it only
+    // ever ran with exp_fn=0, so nothing ever looked them up.
+    const PEDAL_DEST = [
+      ['veq_vol'],              // 0  Volume
+      ['fx1_dp'],               // 1  FX 1 Depth
+      ['fx2_dp'],               // 2  FX 2 Depth
+      ['fx1_dp', 'fx2_dp'],     // 3  FX 1 + 2 Depth   — two rows
+      ['fx1_sp'],               // 4  FX 1 Rate
+      ['fx2_sp'],               // 5  FX 2 Rate
+      ['fx1_sp', 'fx2_sp'],     // 6  FX 1 + 2 Rate    — two rows
+      ['amp_dr'],               // 7  Amp Drive
+      ['pad_lv'],               // 8  Pad Level
+      ['pad_bl'],               // 9  Pad Blend
+    ];
+
+    function pedalEstimates(params, pedalPos) {
+      if (pedalPos == null || !params) return null;
+      const fn = params.exp_fn;
+      const mn = params.exp_mn;
+      const mx = params.exp_mx;
+      // A patch that does not carry the pedal's own three parameters cannot be
+      // modelled at all. Backup patches carry the effects chain only, so this
+      // is the ordinary case rather than an error.
+      if (fn == null || mn == null || mx == null) return null;
+      // THE WHA TAKES THE PEDAL, SO exp_fn NO LONGER NAMES THE DESTINATION.
+      // With FX1 in Pedal Wha-Wha the pedal drives the wha and the parameter
+      // exp_fn names is untouched — so a mark there is on the WRONG ROW, not
+      // a mark on a row that happens to be inert.
+      //
+      // AND THE MARK DOES NOT MOVE SOMEWHERE ELSE. Pedal Wha-Wha has no
+      // parameter row of its own, and the mark only lands on a plain
+      // continuous bar. Under the wha it belongs nowhere, so this returns
+      // null rather than re-pointing it.
+      if (whaHasThePedal(params)) return null;
+      const keys = PEDAL_DEST[fn];
+      if (!keys) return null;
+      // AN INERT ROW STILL SHOWS THE PEDAL (Daniel, 18 Nov 2026). This gated
+      // Amp Drive on the amp simulator being ON, from the v1.22 manual, and it
+      // was wrong twice over:
+      //
+      //   - THE APP ALREADY SAYS THE SECTION IS OFF. Its rows are dimmed and
+      //     carry an inert marker with a reason. Suppressing the mark was a
+      //     SECOND rule saying the same fact invisibly, and what it actually
+      //     communicated was "broken" — which is exactly how Daniel read it,
+      //     switching the pedal to Amp Drive and getting nothing.
+      //   - IT PUT A MANUAL'S CLAIM INTO RUNNING CODE. Rule 1: documentation
+      //     is stale and unverified, and that line is fifteen firmware
+      //     revisions old. Not gating means the app asserts nothing about it.
+      //
+      // The mark answers "where is the pedal, mapped through its range". That
+      // is true whether or not anything downstream is listening, and whether
+      // anything is listening is a question the row already answers.
+      //
+      // THE WHA GUARD ABOVE IS NOT THIS DECISION REOPENED, and it must not be
+      // read as one. The two cases differ in what the mark would be SAYING:
+      //
+      //   AMP DRIVE — the pedal IS assigned there. The mark is true, the row
+      //   is dimmed and carries an inert marker, and the two cues agree:
+      //   "here is the pedal, and this section is off". Suppressing it was
+      //   stating the same fact twice, the second time invisibly.
+      //
+      //   THE WHA — the pedal is NOT assigned to the marked row at all.
+      //   exp_fn has stopped naming the destination, so the mark is simply on
+      //   the wrong parameter. And "the row already answers it" fails here:
+      //   Volume / EQ is ON and undimmed, so the row answers the OPPOSITE.
+      //   Nothing else on screen contradicts a mark that is false.
+      //
+      // One is a true statement beside a row that says it does nothing. The
+      // other is a false statement beside a row that says it is working.
+      const est = Math.round(mn + (pedalPos / 127) * (mx - mn));
+      const out = {};
+      for (const k of keys) out[k] = est;
+      return out;
+    }
+
     function renderDetail(patch, view) {
+      // Computed ONCE per render and handed down through `view`, so paramRow
+      // stays a pure function of one parameter and the formula has one home.
+      const pedalEst = pedalEstimates(
+        (patch && patch.params) || null,
+        view && view.pedalPos != null ? view.pedalPos : null
+      );
+      if (pedalEst) view = { ...view, pedalEst };
       return (
         `<div class="detail-cols">` +
         `<div class="col col-engine">${renderEngine(patch, view)}</div>` +
@@ -650,7 +1046,7 @@
       return (
         `<button class="patch-row${index === selectedIndex ? ' selected' : ''}${stale ? ' is-stale' : ''}" data-index="${index}" type="button"${title}>` +
         `<span class="patch-num">${index + 1}</span>` +
-        `<span class="patch-name">${esc(patch.name)}</span>` +
+        `<span class="patch-name" title="${esc(patch.name)}">${esc(patch.name)}</span>` +
         `<span class="patch-sound"></span>` +
         // NO Model/Sample pill. Removed from both list views 2026-08-21 —
         // engine type describes the patch that is loaded, and the detail panel
@@ -678,6 +1074,10 @@
       isMissing,
       setKnownSounds,
       paramRow,
+      // Exported so app.js can move the estimate marks on every CC without a
+      // re-render, using THE SAME arithmetic that drew them. A second copy of
+      // the formula in the interaction layer is how the two would drift.
+      pedalEstimates,
       renderEngine,
       renderSection,
       renderDetail,
@@ -685,6 +1085,7 @@
       sectionSummary,
       FX_SECTIONS,
       SWITCH_KEYS,
+      INAUDIBLE_KEYS,
     };
   }
 

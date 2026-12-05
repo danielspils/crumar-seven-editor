@@ -46,6 +46,34 @@ crept in that way and read as "off" without anyone being able to say why.
 | 12px | 700 | uppercase, `.12em` tracking, dim | **Region header.** "ON THE SEVEN", "SOUND ENGINE", "TRANSFER". Labels the thing below it and stays out of the way. |
 | 10px | 700 | uppercase, `.05–.1em` tracking, dim | Micro-labels: badges, chips, counts, the AUDITION MODE chip. |
 
+### CAPS MEAN "LABEL, NOT CONTROL" (Daniel, 2026-11-15)
+
+Read the two uppercase rows above again: every one of their examples is
+something you read, not something you click. SOUND ENGINE, EFFECTS CHAIN, ON
+THE SEVEN, AS OF LAST BACKUP, the effects cards' own headings — none of them
+is clickable. That was true by habit before it was a rule, and it is a rule
+now:
+
+**Uppercase with tracking marks a label. A control never wears it.**
+
+The bank tabs were the one place it broke. BANK 1 / BANK 2 / BANK 3 / BANK 4
+were 12/700 uppercase at `.12em` — the region-header treatment exactly — on
+four buttons that navigate. They are sentence case now, 12/600, no tracking:
+"Bank 1". A step smaller than the word tabs above them, and the same KIND of
+thing, because both rows are navigation and should look like each other.
+
+What this rule does NOT touch:
+
+- **The amber underline** on the selected tab. Selection is the underline's
+  job in this app and has nothing to do with case.
+- **The lock on Bank 1.** It is a note about the bank, not a label treatment.
+- **The panel artwork.** `assets/seven-panel.svg` is a picture of a physical
+  instrument whose legends are silkscreened in caps. It is not type in this
+  ladder and never answers to it — see "What is NOT themed".
+
+The tell, when deciding: if the thing can be clicked, it is not a label, and
+caps would be saying something false about it.
+
 **A header never competes with what it introduces.** The transfer modal first
 set "Transfer" at 15/700 — the same size as the setlist name beneath it — and
 read as two titles arguing. Region-header treatment fixed it: the label went
@@ -62,9 +90,27 @@ from a designer's preference.
 
 | Role | Variable | Source | Used for |
 |---|---|---|---|
-| Action | `--action` | the panel's DEPTH/RATE legend green (`#4fb96a`) | anything that DOES something: filled buttons, and the Save to Computer link in the engine column |
-| Destructive | `--accent` | panel LED red | the selected-row edge, and any confirm that destroys something |
-| Navigation | `--amber` | the panel's amber legends | which tab or segment is selected, focus rings, an open rename field |
+| Action | `--action` | the panel's DEPTH/RATE legend green (`#7f9c78` dark, `#1f6b3d` light) | anything that DOES something, as a FILL or a MARK: a filled button, a 1px border, a focus ring, a 2px underline |
+| Action, as words | `--action-text` | the same legend, damped (`#a9c3a1` dark; identical to `--action` in light) | the LABEL of an action — a button's text, a link, a name going green on hover |
+| Destructive | `--accent` | panel LED red, warmed for the dark palette (`#b5584a` / `#b8362b`) | the selected-row edge, and any confirm that destroys something |
+| Navigation | `--amber` | **the Seven script's own amber**, `#E0A23C`, in both themes | which tab or segment is selected, focus rings, an open rename field |
+
+> **The light marker is a deliberate contrast exception.** `#E0A23C` measures
+> 1.88:1 on `--bg`, 1.65:1 on `--bg-panel` and **1.53:1 on `--page`** — which
+> is the WORST ground and the one that binds, since the mark is darker than
+> every light ground. All three are under the 3:1 WCAG asks of a non-text
+> marker. `#9e6c19` — the same hue at 3.37:1 on `--bg-panel` — was built and
+> shipped for an hour first; beside the script it read as a different, duller
+> gold. Daniel compared both in the running app and chose the sign's own
+> colour, so the underline and the sign read as one thing. If it reads weak at
+> 2px the answer is 3px, not a darker colour.
+>
+> **RE-OFFERED WITH FULL NUMBERS ON 18 Nov 2026 AND DECLINED AGAIN** — the
+> underline at today's value beside `#936925` (3.36:1 on the worst ground,
+> same hue, Δ0.0 from the logo), on all three grounds, tabs and bank tabs
+> together. *"today looks great."* The exception is therefore made twice, with
+> the second one knowing what `--page` does. Full table and the declined
+> candidates: "THE AMBER VALUES, WITH THE NUMBERS ATTACHED" below.
 | Modeled | `--modeled` | panel blue legend | the Modeled badge, outlined |
 | Sampled | `--sampled` | panel green legend, darker | the Sampled badge, outlined |
 
@@ -90,9 +136,19 @@ chips, the Settings toggles. One radius each, so the two never blur.
 
 **Not every action needs a button, though.** Saving sits in a column of 12px
 labels, and a filled button there was the loudest thing on the panel for
-something you do occasionally — so "Save to Computer · Send to Seven" are text,
-carrying the action green and a heavier weight instead of a fill. A control
-earns chrome by how often it is reached for, not by how important it sounds.
+something you do occasionally. A control earns chrome by how often it is
+reached for, not by how important it sounds.
+
+**That was taken too far once, and the correction is the rule now.** Saving was
+drawn as bare green text, and Daniel took it for leftover UI on his own app
+(2026-08-21) — fairly, since everything else here that writes to disk wears a
+border. `#save-live-btn` has had a 1px outline since, which is the lightest
+chrome that still reads as a control. So the column is 12px labels with ONE
+outlined button in it, not two text actions: "Send to Seven" is not in this
+column at all any more (it moved to the row and the transfer dialog, where the
+destination is named — `audition.js`, "NO 'Send to Seven' HERE, in any
+context"). This paragraph described the 2026-08-21 state for three months after
+it stopped being true.
 
 **Amber is for where you ARE, not for what to press.** The active bank tab, the
 active segment, a focus ring, a field being edited. It was doing double duty as
@@ -130,6 +186,44 @@ already states:
   amber text. Underline already means selection in the vocabulary above, so the
   colour was restating what the shape had said. The word is plain now, and the
   underline carries it alone.
+
+### The dark palette is WARM (approved 2026-11-15)
+
+Dark mode was neutral near-black and is now a warm charcoal. Daniel's
+values, and every dark colour comes from them rather than from a hex typed
+into a rule:
+
+| Role | Token | Dark |
+|---|---|---|
+| Page — deepest, behind artwork | `--page` | `#1c1a17` |
+| Panel and lists | `--bg` | `#23211e` |
+| Raised: selected row, modal body, hover | `--bg-panel`, `--bg-raised` | `#2d2a26` |
+| Borders and row dividers | `--line` | `#3d3934` |
+| Primary text | `--text` | `#e6dfd2` |
+| Secondary text | `--text-muted`, `--text-dim` | `#9d9484` |
+| Navigation / the logo | `--amber`, `--logo` | `#E0A23C` — one value, since 18 Nov 2026 |
+| Destructive | `--accent` | `#b5584a`, with `--accent-ink` `#f6ece2` on a fill |
+| Action / ON / Sampled | `--action`, `--sampled` | `#7f9c78` |
+| ON pill | `--pill-on-*` | text `#a9c3a1`, border `#56704f`, fill `#2f3a2b` |
+| Outlined amber pill | `--pill-amber-border` | `#7d6a45` |
+| Modeled | `--modeled` | `#8fa8c4`, muted steel blue |
+| Sampled | `--sampled` | `#7f9c78` |
+
+**TEXT ON A RED FILL IS WARM PAPER, NOT NEAR-BLACK** (`--accent-ink`). Black
+on this red is harder to read than the old one, which is the kind of thing a
+palette change quietly breaks.
+
+**The first warm pass read as brown.** The surfaces above are the second
+set: #24211d / #2d2a25 / #38342e / #4a443c were lighter and browner, and
+muted text on the raised one measured 4.12:1 — under the 4.5 the project
+enforces for body text, which `sounds-modal-contrast` caught as 24 failing
+nodes. Darkening the surfaces fixed it without touching a single ink:
+muted on raised is 4.76:1 now.
+
+**Two text tiers collapsed in dark.** `--text-muted` and `--text-dim` were
+distinct greys and are both `#9d9484` now, because the elements the palette
+names — row numbers, "Empty", inactive tabs — span both. Worth splitting if
+the flattening shows.
 
 ### Both palettes, always
 
@@ -181,8 +275,156 @@ third thing wants this green, split them then.
 it states "selected" in the instrument's own language instead of the app's. A
 second element that starts glowing takes the meaning away from this one.
 
-*(The mock at `out/lists-design.html` still shows the earlier ink-only light
-mode — it predates the correction above.)*
+**THE EXCEPTION IS THE GLOW, NOT THE HUE** (Daniel, 18 Nov 2026). Since the
+active-state marker became the logo's amber — `--amber` and `--logo` are one
+value in dark — it is worth being exact about what the licence covers. What
+the logo alone does is **bloom**: `--logo-glow`, a same-hue spill that widens
+and weakens. The tab underlines wear the colour flat, with no halo, and that
+is why they do not spend this. Anything that starts to glow does.
+
+**A note on `--amber`'s name.** It was doing five jobs: the active-state
+marker (tabs, bank tabs, `.seg-btn`), focus rings, the field being edited,
+locating marks (`.mp-bracket`, `.reach-arrow`, drop targets) and warnings
+(`.tx-alarm-soft`, `.param-value.range-reversed`). This change narrowed its
+*meaning* toward the first without touching the others, so the token's name no
+longer describes most of its users. ~~Splitting them into named tokens is a
+later cleanup, deliberately not done in that pass.~~ **THE SPLIT HAPPENED, in
+`52c599d` (18 Nov 2026), and it arrived as a red rather than as tidying** —
+`modal-panel-choose` failed with the bracket at 1.65:1. Locating marks moved
+to `--mark-amber`; the other four jobs stayed. See the table below.
+
+### THE AMBER VALUES, WITH THE NUMBERS ATTACHED (settled 18 Nov 2026)
+
+**This table exists because a contrast decision and a looks decision were made
+in different places and never met.** `#9e6c19` was chosen at 3.37:1 over
+`#a7721b` at 3.06 *explicitly because 3:1 is a floor and not a target* — and a
+later "use the Seven's script colour" change, approved from a screenshot, took
+the same mark to 1.88:1 with nobody re-measuring. Neither decision was wrong on
+its own terms. The numbers now live beside the values so the next screenshot
+approval has them in hand.
+
+| token | dark | light | jobs |
+|---|---|---|---|
+| `--amber` | `#E0A23C` | `#E0A23C` | the active-state marker only — tab and bank-tab underlines, `.seg-btn`, the field being edited |
+| `--mark-amber` | `#c9a25e` | `#8a5d00` | everything that is FUNCTION: locating marks, the four focus rings, the reversed-range readout, `.tx-alarm-soft` |
+
+**THE SPLIT IS TASTE VERSUS FUNCTION, not two kinds of mark.** `--amber` keeps
+the jobs Daniel judged by eye and approved twice; `--mark-amber` takes the ones
+where being seen is the whole point. A focus ring nobody can see is a keyboard
+user stuck, and that is not an aesthetic question (Daniel, 18 Nov 2026).
+
+**Measured in the running app, both themes**, by
+`test/ui/scenarios/amber-jobs-contrast.js` — against the ground each element
+actually sits on, found by walking ancestors for the first non-transparent
+background rather than naming one by hand:
+
+| | light | dark | bar |
+|---|---|---|---|
+| focus ring · search / param select | 4.26:1 | 5.99:1 | 3:1 |
+| focus ring · library folder | 4.84:1 | 6.74:1 | 3:1 |
+| focus ring · fx state | 4.88:1 | 5.00:1 | 3:1 |
+| reversed-range readout (TEXT) | 5.29:1 | 5.99:1 | 4.5:1 |
+
+All six were 1.88:1 or worse in light before the move.
+
+**`.tx-alarm-soft` IS NOT IN THAT TABLE** — it lives inside a modal that the
+scenario does not open, so it is not measured. It uses the same token on the
+same dialog ground as the readout, so it is expected to land near 5:1, but
+**expected is not measured** and the scenario says "not measured in this
+state" rather than quietly leaving it out.
+
+**Measured contrast, light theme, against all three grounds.** `--page` is the
+WORST ground and the one that binds: these marks are darker than the paper, so
+the darkest ground gives the least contrast. Gating on `--bg` is backwards, and
+it is what hid this — `#a7721b` reads 3.06:1 on `--bg-panel` and **2.84:1 on
+`--page`**, so the rejected candidate would have failed the real test too.
+
+| | `--bg` | `--bg-panel` | `--page` | bar |
+|---|---|---|---|---|
+| `--amber` `#E0A23C` | 1.88:1 | 1.65:1 | **1.53:1** | 3:1 marks, 4.5:1 text |
+| `--mark-amber` `#8a5d00` | 4.84:1 | 4.26:1 | **3.95:1** | 3:1 |
+
+Dark theme is not in question: `--amber` is 7.19:1 on `--bg` there.
+
+**`--amber` IS BELOW ITS BAR IN LIGHT, KNOWINGLY, AND THAT IS DANIEL'S CALL
+(18 Nov 2026).** He was shown the underline at today's value beside a candidate
+in the identical hue, on all three grounds, and chose today's: *"today looks
+great."* So the active-state marker, the focus rings, the field being edited
+and the reversed-range warning all sit under the WCAG figures in the light
+theme. **Recorded rather than quietly carried**, because the next person to
+measure this will otherwise think they have found a bug.
+
+**What was measured and declined, so nobody re-derives it.** Both are the
+Seven's exact hue, 37.3°, Δ0.0 from the logo:
+
+- `#936925` — 4.12 / 3.62 / **3.36:1**. Clears the 3:1 bar on the worst ground
+  with the same headroom as the 3.37 that was approved in the first place.
+- `#78561e` — 5.61 / 4.93 / **4.57:1**. The only thing at this hue that clears
+  **4.5:1** on `--page`, which is the bar for the reversed-range readout
+  because that one is TEXT. **No single value in this hue serves all four jobs**
+  without taking the underline considerably darker than what was approved.
+
+The comparison Daniel judged is `out/amber-underline-compare.html`.
+
+The mock at `out/lists-design.html` implements this — a same-hue spill at low
+alpha, widening and weakening, so the sign reads as more saturated than the
+paper rather than brighter than it.
+
+### THE EXPRESSION PEDAL: A READING ON ITS OWN BAR, AND A MODEL ON THE ROW IT DRIVES
+
+Added 18 Nov 2026, and **a sixth job for `--amber`** — the note above lists
+five. Both are amber because both are the same pedal.
+
+| where | what is drawn | what it means |
+|---|---|---|
+| the pedal's own Range bar | `.pedal-pos`, a **solid** 2px line | the pedal's position, **read** from CC 11 |
+| the row the pedal drives | the row's own **fill**, hatched | where that probably puts it, **computed** |
+
+**THE DRIVEN ROW GETS NO NEW SYMBOL** (Daniel's call). The row already has two
+marks that mean the right things — **the fill is how much there is, the circle
+is where the value is set** — so the pedal drives the fill and the circle keeps
+the stored value. The first attempt drew a dotted line *beside* an unchanged
+fill, which put three marks on a 6px bar to say two things.
+
+**THE CIRCLE BECOMES PERMANENT ON A DRIVEN ROW, and that is load-bearing.**
+`.param-bar-knob` is `opacity: 0` until the bar is hovered. With the fill now
+showing the pedal, the circle is the only thing left saying what the patch
+holds — so an invisible one would leave the estimate as the only number on the
+row. Reassigning the pedal moves this: the new destination row gains the class,
+the old one reverts to hover-only with its fill back at the stored value.
+
+**TEXTURE CARRIES THE UNCERTAINTY.** A solid fill is the most authoritative
+thing on the row and this number was never read off the instrument, so while
+the pedal owns the fill it is **hatched** in the pedal's amber. The app cannot
+read what the instrument is applying — the destination parameter is not
+modulated and CC 11 carries the raw position — so the amount is arithmetic
+resting on an assumed linear mapping that cannot be checked from this side of
+the cable (docs/DEVICE.md says what would verify it). A reader who cannot tell
+a reading from a model will quote the estimate as a measurement, which is the
+failure this project has recorded three times under other names.
+
+**Why texture and not a second colour.** A different hue would say *a different
+thing*; what differs is only **how well it is known**.
+
+**AN INERT ROW STILL SHOWS THE PEDAL.** A row in a switched-off section is
+already dimmed and already carries an inert marker with its reason, so hiding
+the pedal's fill there would state the same fact a second time — invisibly, and
+in a way that reads as the feature being broken rather than as the section
+being off. It did exactly that for Amp Drive (Daniel, 18 Nov 2026: *"No
+workie"*). The fill answers **where the pedal is, mapped through its range**;
+whether anything downstream is listening is a different question, and the row
+answers that one itself.
+
+For Amp Drive the second question now has a measured answer — with the amp
+simulator off the pedal genuinely does nothing to the sound (docs/DEVICE.md,
+by ear, 18 Nov 2026) — and the drawing is unchanged by that. **Two true
+statements, carried by two different marks**: the dimming says the parameter is
+inert, the fill says where the pedal is. Folding them into one would lose the
+second, which is what the gate did.
+
+**THE ROW'S NUMBER NEVER MOVES.** It is the stored value. The pedal modulates;
+it does not edit. A number that followed the pedal would make Save patch write
+a value the patch never held.
 
 ## Parameter rendering taxonomy
 
@@ -218,10 +460,28 @@ Semantics carried by the renderer:
 - **veq_byp is EQ *Bypass* — inverted**: 1 means bypassed, i.e. EQ OFF. The
   section pill, section dimming, and the two EQ knobs' lit state all read
   through the inversion.
-- **Inert parameters say so** instead of pretending to apply: rom_p05 Piano
-  Harp dims unless the loaded sample is a piano; the Expression Pedal section
-  dims with an explanation while FX1 runs Pedal Wha-Wha (the wha takes
-  priority over the pedal assignment, per the manual).
+- **Inert parameters say so** instead of pretending to apply: ~~rom_p05 Piano
+  Harp dims unless the loaded sample is a piano~~ (that row is hidden
+  outright since 18 Nov 2026 — it is one of the five nobody can hear); the
+  Expression Pedal section dims with an explanation while FX1 runs Pedal
+  Wha-Wha (the wha takes priority over the pedal assignment, per the manual).
+
+  **AND THE PEDAL'S MARK IS SUPPRESSED ON THE OVERRIDDEN DESTINATION**
+  (20 Nov 2026). While the wha has the pedal, `exp_fn` has stopped naming the
+  destination, so the hatched fill and the permanent circle do not appear on
+  the parameter it names — the mark would be on the WRONG ROW, not merely on
+  an inert one. **This is not the Amp Drive case reopened:** there the pedal
+  IS assigned to the marked row and the mark is true beside a dimmed section
+  that already says it does nothing, so hiding it stated the same fact twice.
+  Here the mark would be false beside Volume / EQ, which is ON and undimmed
+  and therefore contradicts it. The mark does not move somewhere else either
+  — Pedal Wha-Wha has no parameter row of its own.
+
+  **AND FX1 NAMES THE PEDAL** — "The expression pedal is controlling this
+  wha." Before it, the overridden tray explained itself while the tray
+  actually being driven said nothing, so control went somewhere and the
+  screen never said where. It is a statement rather than an inert banner, in
+  its own class: FX1 is working and must not read as disabled.
 - **All four Clavi filters at 0 = no sound** from the instrument — surfaced as
   a warning banner on the patch, not left as a silent state.
 - The range pair renders as one track with both handles; **min above max

@@ -128,31 +128,40 @@ window.ui = (() => {
   // Any scenario working in the bank region calls this first. It is a
   // precondition a scenario CAN control, so it arranges it rather than
   // inheriting whatever the last one left.
-  async function closeLibrary() {
-    if (document.querySelector('#library.lib-open')) {
-      document.getElementById('library-head').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  // SELECTING A TAB, which is what opening and closing the tray became.
+  //
+  // These two are the seam every bank-region and library scenario goes
+  // through, so the four-tab redesign is absorbed here rather than in twenty
+  // scenarios. The names are kept deliberately: what a scenario means by
+  // "open the library" is still "put the library's list on screen", and that
+  // intent did not change when the mechanism did.
+  //
+  // The persisted-state warning below is softer than it was — which of the
+  // four tabs you were on is still remembered across runs, but there is no
+  // longer a tray that can be open on top of the bank rows, so a scenario
+  // cannot hand the next one a region that is merely a strip. It still has to
+  // CHOOSE its tab rather than inherit one.
+  const topTab = (name) => document.querySelector(`#top-tabs .top-tab[data-view="${name}"]`);
+  async function selectTab(name) {
+    const tab = topTab(name);
+    if (!tab) { check(false, `no "${name}" tab on screen`); return; }
+    if (tab.getAttribute('aria-selected') !== 'true') {
+      tab.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }
-    await waitFor(() => !document.querySelector('#library.lib-open'),
-      { timeout: 5000, what: 'the library tray to close' });
-    await sleep(300);   // the tray slides; the bank region arrives after it
+    await waitFor(() => topTab(name) && topTab(name).getAttribute('aria-selected') === 'true',
+      { timeout: 5000, what: `the ${name} tab to be selected` });
+    await sleep(250); // the list renders just after the attribute lands
   }
 
-  async function openLibrary() {
-    if (!document.querySelector('#library.lib-open')) {
-      document.getElementById('library-head').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    }
-    await waitFor(() => !!document.querySelector('#library.lib-open'), { what: 'the library to open' });
-    await sleep(250); // its body renders just after the class lands
-    // Land on PATCHES. The library opens on Backups now (2026-08-13), and
-    // every scenario here goes on to wait for patch rows — so they all timed
-    // out on a tab that has none. The app's default is deliberate; this is the
-    // harness catching up with it.
-    const tab = document.querySelector('.seg-btn[data-tab="patches"]');
-    if (tab && !tab.classList.contains('active')) {
-      tab.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await sleep(250);
-    }
-  }
+  // "Close the library" is now "go back to the Seven", which is the same thing
+  // collapsing the tray always meant.
+  const closeLibrary = () => selectTab('seven');
+
+  // Land on PATCHES. The library used to open on Backups (2026-08-13) and
+  // every scenario here goes on to wait for patch rows, so they all timed out
+  // on a tab that has none. With the three views at level 1 the tab IS the
+  // choice, so this makes it explicitly.
+  const openLibrary = () => selectTab('patches');
 
   async function selectBankPreset(index) {
     const rows = $$('#patch-list .patch-row');
@@ -204,11 +213,23 @@ window.ui = (() => {
     const before = first;
     note(`WAITING FOR YOU: ${prompt}`);
 
+    // AND IN THE RUNNER'S OUTPUT, NOT ONLY ON SCREEN. The banner below covers
+    // a person sitting at the app. It does not cover whoever is watching the
+    // terminal — or an agent driving the run, which is how hands-on-signal-hook was
+    // skipped on 18 Nov 2026: the writer waited for "WAITING FOR YOU" to
+    // appear in the runner's log, and notes do not reach it until the child
+    // has exited. Both readers need telling, and they are not the same reader.
+    try {
+      if (window.sevenAPI && window.sevenAPI.devPrompt) {
+        await window.sevenAPI.devPrompt(prompt);
+      }
+    } catch (_) { /* a prompt that cannot print must not end the wait */ }
+
     // AND SAY IT ON SCREEN, because note() only pushes to an array the RUNNER
     // prints after the child exits. So this asked for a knob turn and then
     // showed nothing at all for up to three minutes — the person is looking at
     // the app and the instrument, and the instruction arrived in a terminal
-    // after the window had closed. panel-cc-follow has never been run, and
+    // after the window had closed. hands-on-panel-cc-follow has never been run, and
     // this is the likeliest reason: there was no way to know what it wanted.
     //
     // pointer-events: none, so it cannot swallow a click a scenario still
@@ -242,11 +263,46 @@ window.ui = (() => {
   // flag the operator set rather than from the scenario deciding for itself.
   const env = (name) => (window.__SEVEN_ENV || {})[name] || null;
 
+  // NARROW AN ELEMENT, AND PROVE IT NARROWED.
+  //
+  // WHY THIS IS A HELPER (18 Nov 2026). Seven scenarios resize something to
+  // measure a narrow layout, and TWO OF THEM HAD NEVER NARROWED ANYTHING:
+  // carousel-caption.js and carousel-stack.js set `#library`'s width and then
+  // measured the carousel, which is in `#detail` — the RIGHT pane. Narrowing
+  // the left pane makes the right one WIDER. Both printed a heading saying
+  // "PANE SQUEEZED TO 360px" above numbers byte-identical to their default
+  // block, for weeks, and carousel-stack's comment asserted the wrong model
+  // out loud: "squeezing it is what moves the detail column".
+  //
+  // A third, fx-head-fits.js, set `width` on `#detail`, which is `flex: 1` —
+  // its main size comes from `flex-basis: 0%` and an inline width is ignored
+  // entirely. It printed "the pane is 747px wide" under a heading saying 460.
+  //
+  // So: max-width, which clamps a flex item whatever its basis, and a CHECK
+  // that the box actually moved. A squeeze that does not squeeze is a
+  // measurement of nothing wearing the heading of a measurement — the same
+  // family as an assertion that cannot fail, and harder to spot because the
+  // numbers look real.
+  //
+  // Returns a restore function, so the caller cannot forget which property
+  // was set or what it was.
+  async function squeeze(el, px, { what = 'the pane' } = {}) {
+    if (!el) { check(false, `${what} is not on screen to narrow`); return () => {}; }
+    const had = el.style.maxWidth;
+    el.style.maxWidth = `${px}px`;
+    await sleep(280);
+    const got = Math.round(el.getBoundingClientRect().width * 10) / 10;
+    note(`${what} narrowed to ${px}px → it is ${got}px`);
+    check(Math.abs(got - px) <= 2,
+      `${what} actually narrowed to ${px}px (it is ${got}px)`);
+    return async () => { el.style.maxWidth = had; await sleep(200); };
+  }
+
   return {
     env,
     sleep, check, note, click, hitTarget, waitFor, waitEl, waitClickable, $, $$, connected, live,
-    requireDevice, selectBankPreset, enterAudition, openLibrary, closeLibrary,
-    waitForHuman,
+    requireDevice, selectBankPreset, enterAudition, openLibrary, closeLibrary, selectTab,
+    waitForHuman, squeeze,
     result: () => ({ failures, notes }),
   };
 })();

@@ -18,6 +18,93 @@ the panel photographs) and are not ours to write.
 
 ---
 
+## 0. The boot loader
+
+The Seven logo warming up over the whole window while the instrument is read,
+on a launch with a Seven attached. It says **nothing at all on a normal boot**
+and that is the point: the warm-up already shows the app is busy, and a
+caption repeating it for three seconds is noise in a moment nobody is reading.
+
+| String | Where | When |
+|---|---|---|
+| `Reading the instrument…` | app.js, `showBootLoader` | ⚑ **Conditional.** Only if the read is still running **4000ms** after the loader appears |
+
+**The threshold is measured, not chosen.** Six cold boots with the Seven
+attached read 2634, 2642, 2958, 2967, 2975 and 3007ms, so the slow end of a
+healthy launch is just over three seconds. 4000ms sits about a third above
+that: far enough that a normal boot never trips it — including on a unit with
+more expansions, since the sound table is read per id and grows with them, or
+a machine under load — and close enough that somebody looking at a
+wrong-looking screen is told within a second or so of starting to wonder.
+A cable half in or an instrument switched off is what it is for.
+
+It **fades in** over 420ms rather than appearing. By the time it shows,
+something is already wrong; a line flicking into existence reads as another
+fault.
+
+It is cleared the moment the instrument answers, so a read resolving at 3.9s
+is never followed at 4.0s by a line saying it is still waiting.
+
+**REMOVED 16 Nov 2026 (Daniel):** the settled line, which read
+`Crumar Seven · 27 sounds`. The toolbar already says
+`Pronto · CRUMAR SEVEN 1.37`, better and permanently, so the loader was
+repeating it for a fraction of a second before the flight took it away.
+Nothing replaces it. `test/ui/scenarios/boot-loader.js` asserts the silence by
+sampling throughout the boot rather than at the end — a line that appears for
+a moment and goes is invisible to an end-state check.
+`boot-status-late.js` covers the conditional path.
+
+## 0b. The stale-backup offer
+
+Once per session, after the app is up, if the last backup is older than
+**`BACKUP_STALE_DAYS` (14)** in `src/ots-freshness.js`.
+
+> `Your last backup was 2 weeks ago. Back up the Seven now?`
+>
+> `[ Continue ]` `[ Back up now ]`
+
+**Daniel's wording, 16 Nov 2026.**
+
+**THE AGE IS LIVE, and at the threshold it reads "2 weeks ago" — never
+"14 days ago".** The sentence is built with `SevenLibraryView.ago()`, the same
+helper every dated row uses, which switches from days to weeks at exactly 14.
+So the first version of this sentence anyone can ever see says "2 weeks ago".
+Daniel's "14 days ago" was the example, not the output. Using days here would
+have meant a second relative-time helper disagreeing with the line under the
+slot list.
+
+It also cannot say **"1 days ago"** — `ago()` answers `yesterday` at one day —
+though that case is unreachable anyway at a fourteen-day threshold.
+
+**"Back up" is the VERB, two words. "backup" is the NOUN, one.** Corrected
+16 Nov 2026 from "Backup the Seven now", Daniel's call. The button has always
+had the verb right, so the app is consistent with itself.
+**Do not revert this.**
+
+**THE BUTTON IS `Back up Seven`** (Daniel, 18 Nov 2026). It read `Back up
+instrument` until then, which wrapped onto two lines in the freshness line it
+now sits in — though the wrap was fixed structurally as well (`flex: none` on
+a flex item that was being squeezed by the Bank 1 note beside it), so this is
+the shorter label and not a workaround for the wrap.
+
+**`Cancel backup` and `Cancelling…` are UNCHANGED.** They are what the same
+button reads while a run is in flight, and only the resting label moved.
+
+**"Continue", not "Not now" or "Skip"** — declining is not a deferral, it is
+carrying on with what you opened the app to do. There is deliberately **no
+"don't ask again" box**: the once-per-session rule already keeps that promise,
+and a checkbox would be a second mechanism for it.
+
+**It is the deny slot, not the cancel one.** `cancelLabel` draws no button —
+it names the corner ✕ (`modal.js`, `shell()`). `denyLabel` is what renders a
+second button, so the two-button layout needs it. Both resolve `false`.
+`cancelLabel` carries the same word so the ✕ means the same thing.
+
+Covered by `test/ui/scenarios/backup-offer.js` (it appears, says the agreed
+sentence with a live age, has exactly two buttons, dismisses in one click and
+does not return) and `backup-offer-fresh.js` (a recent backup is not mentioned
+at all). The threshold itself is pinned in `test/backup-stale.test.js`.
+
 ## 1. Connection row
 
 The strip under the panel. One line, left, plus buttons.
@@ -34,7 +121,7 @@ The strip under the panel. One line, left, plus buttons.
 | `Couldn't talk to the Seven. Unplug the USB cable, plug it back in, and try again.` | seven-midi.js:119 | ⚑ Liveness probe fails twice — the wedge case |
 | `No Crumar Seven found. Is the USB cable connected?` | seven-midi.js:309 | Connect with no matching MIDI port |
 | `Connect` / `Disconnect` | index.html | Button label, follows state |
-| `Back up instrument` | app.js:3028 | Button, connected only |
+| `Back up Seven` | index.html, reset in app.js | Button, always present, DISABLED when not connected |
 | `Settings` | index.html | Button, always present |
 
 ### The write gate ⚑
@@ -138,7 +225,7 @@ bank choosers, both walk dialogs.
 Most need a blocked plan, a missing file, or a sound this instrument lacks.
 
 - `Cannot send this setlist` / `This instrument is missing sounds` — app.js:2074
-- `Bank 1 holds the factory presets and cannot be written to.` — transfer-runner.js:105
+- The Bank 1 lock sentence — transfer-runner.js, three refusals. See **One sentence for Bank 1** below; it is one shared string and is not written here.
 - `There is no bank 5.` / `There is no preset 9.` — transfer-runner.js:108, :257
 - `The Seven is not connected.` — transfer-runner.js:111 and five other layers
 - `That setlist no longer exists.` — transfer-runner.js:114
@@ -163,24 +250,37 @@ Most need a blocked plan, a missing file, or a sound this instrument lacks.
 - `Backups` · `Patches` · `Setlists` — library-view.js:967
 - Search placeholder: `Search name or sound…` — library-view.js:996
 - Header: `ON THIS COMPUTER — 35`, `48 files`, `Open Library Folder`
-- Bank region header: `On the Seven` + `as of last backup · 16 Aug` — app.js:1517
+- Freshness line: `as of last backup · yesterday` — ots-freshness.js, `asOfLabel`.
+  **THE DATE CAME OFF 17 NOV 2026 (Daniel).** It read `as of last backup ·
+  16 Nov (yesterday)` — one fact stated twice, with the reader left to check
+  that the two halves agree. The line answers HOW OLD; the age answers that
+  outright, the date only if you already know today's. The date is not lost:
+  every run is listed by date on the Backups tab, where a date is something
+  you act on rather than a caption's second opinion of its own age.
+  App.js's same-day special case (`age === 'today'` → print the age alone)
+  went with it, having become a copy of what the general rule now returns.
 - `not yet backed up` — app.js:1518, before any backup exists
+- Setlist row count: `3 patches`. **`· 5 empty` CAME OFF 17 NOV 2026
+  (Daniel)** — library-view.js. A setlist is always eight slots, so the
+  empties are 8 minus the number stated immediately before them: the same
+  fact twice. The clause that was there suppressed it at 8 of 8 for exactly
+  that reason, and the reason applies the whole way down.
 
 ### Empty states
 
 - `No patches match the search.` — library-view.js:287
 - `Patches you save or import live here. Ones read off the Seven live under Backups.` — library-view.js:288 ⚑ only with an empty library
-- `No backups yet. "Back up instrument" reads all 32 presets and writes down what the Seven held.` — library-view.js:551 ⚑
+- `No backups yet. "Back up Seven" reads all 32 presets and writes down what the Seven held.` — library-view.js ⚑
 - `No setlists yet. A setlist is a bank's worth of patches — 8 slots — staged for a gig or a transfer.` — library-view.js:674 ⚑
 - `No patches match "venice".` — library-view.js:815 (picker)
 - `No instrument matches "venice".` — library-view.js:707 (picker, Instruments)
 - `Not backed up` — app.js:1234, a bank slot with no record
-- `Connect to a Crumar Seven and click the "Back up instrument" button.` — app.js:1280
+- `Connect to a Crumar Seven and click the "Back up Seven" button.` — app.js
 - `Select a patch` — app.js:1281
 
 ### Badges and row tooltips
 
-- Bank 1 tab lock (icon only, no label) — app.js, tooltip `Crumar reserves Bank 1 for its 8 models — they can not be overwritten.` Daniel's words, 2026-08-16, verbatim. It replaces the `Crumar preset` badge, which sat on all eight Bank 1 rows and no others.
+- Bank 1 tab lock (icon only, no label) — app.js; its tooltip is the shared Bank 1 sentence, see **One sentence for Bank 1** below. It replaces the `Crumar preset` badge, which sat on all eight Bank 1 rows and no others.
 - `⚠ Not installed` — renderer.js:640, tooltip `Sound not installed on this instrument`
 - `(!)` on a setlist slot — library-view.js:887, same meaning
 - `Model` / `Sample` — renderer.js:631
@@ -299,17 +399,19 @@ One modal, from Settings → `Sounds on this Seven` (app.js:2736).
   for it anywhere in the interface (Daniel, 2026-08-17).
 - `Duplicate and edit` dialog: `This is a Crumar factory preset, captured from Bank 1. Every patch generated from this model is built from it, so it is kept as it is.` + `Your changes on a copy instead?` — app.js:310–312
 - `Make your changes` — app.js:600
-- Section heads: `Master Volume / EQ`, `Amp Simulator`, `Synth Pad`, `Expression Pedal` — renderer.js:89–95
+- Section heads: `Volume / EQ`, `Amp Simulator`, `Synth Pad`, `Expression Pedal` — renderer.js FX_SECTIONS (was `Master Volume / EQ` until 18 Nov 2026; the schema's group label is still `Master volume + EQ`, which is the wire identity and not this display name)
 - `OFF` / `ON` on each effects section — renderer.js:591
 - `not used` + `This control only does something when the loaded sample is a piano. The Seven still stores a value for it.` — renderer.js:394
 - `Reversed: min is above max, which reverses the pedal action (manual)` — renderer.js:344 ⚑
 - Warning banners:
   - `⚠ This sound is not installed on this instrument — the patch needs "Venice Grand CFX".` — renderer.js:508 ⚑ needs a patch for a sound you lack
   - `⚠ All four filter switches are off — the Clavinet produces no sound in this state.` — renderer.js:530
-  - `FX1 is set to Pedal Wha-Wha — the wha takes priority and this assignment is ignored.` — renderer.js:575
+  - `FX1 is set to Pedal Wha-Wha — the pedal is controlling the wha, and this assignment is ignored.` — renderer.js:862 ⚑ in the EXPRESSION PEDAL tray, which is dimmed. Reworded 20 Nov 2026 to name where control WENT: "the wha takes priority" said only that this assignment lost. (The old reference here read renderer.js:575 and had been stale for some time.)
+- `The expression pedal is controlling this wha.` — renderer.js:875 ⚑ in the **FX1** tray, when `fx1_md === 3`. New 20 Nov 2026, and NOT a warning banner: FX1 is working and is not dimmed, so this is `.fx-note` rather than `.fx-inert-banner`, which reads as "this section is disabled". Until it existed the tray being overridden explained itself while the tray actually being driven said nothing, so control went somewhere and nothing on screen named it.
 - `Select a preset in Bank 2, 3 or 4 to try another instrument` — renderer.js:485
+- Sound carousel step buttons, `aria-label` and `title`: `Previous` / `Next` — renderer.js ⚑ **only rendered below 1032px**, where the peek faces are hidden because no spread both clears the Save patch button and leaves a recognisable peek. Above that width the peeks are the control and these do not exist on screen, so reaching them needs a display narrower than 1280 (`minWidth: Math.min(1280, work.width)`) or `SEVEN_WINDOW_WIDTH`. Bare `Previous`/`Next` is Daniel's call, 15 Nov 2026 — the surrounding heading already names what is being stepped through.
 - Toasts: `Connect the Seven to edit sounds` (audition.js:384) · `Connect the Seven to try another instrument` (app.js:686) · `Choose a preset to try an instrument on it` (app.js:693) · `Connect the Seven to choose a sound for a preset` (app.js:227)
-- `Choosing an instrument sends it to this preset and plays it. Save Patch keeps it on your computer; holding the button on the Seven keeps it in this preset.` — app.js ⚑ reworded 14 Nov 2026: the hold is no longer the only way to keep a sound, so the sentence no longer says it is (out/save-what-you-hear.md §4)
+- `Choosing an instrument sends it to this preset and plays it. Save Patch keeps it on your computer; holding the button on the Seven keeps it in this preset.` — app.js ⚑ reworded 14 Nov 2026: the hold is no longer the only way to keep a sound, so the sentence no longer says it is (docs/save-what-you-hear.md §4)
 
 ### Losing edits ⚑
 
@@ -323,9 +425,64 @@ One modal, from Settings → `Sounds on this Seven` (app.js:2736).
 
 ### The save flow — read and approved by Daniel, 14 Nov 2026
 
-Added by out/save-what-you-hear.md. The two row sentences are the whole
+Added by docs/save-what-you-hear.md. ~~The two row sentences are the whole
 defence against the two choices being mistaken for each other, which is the
-problem this flow exists to solve, so they are the ones worth arguing about.
+problem this flow exists to solve, so they are the ones worth arguing about.~~
+
+~~**THE ROW SENTENCES ARE GONE, 28 Nov 2026 (Daniel): "It's too much to mull
+over ... and clicking those buttons brings us to the next steps."** All three
+sub-heads went; the titles name the destinations and each row's own next screen
+says the rest.~~
+
+**THE ROWS HAVE SENTENCES AGAIN, LATER THE SAME DAY, AND THEY SAY SOMETHING
+ELSE.** Daniel: "it's already so hard to understand what all these choices
+mean." Both struck paragraphs above are kept because the sequence is the
+record, and it is a **correction, not a flip-flop** — what changed is what the
+second line is for:
+
+| | the line said | gone |
+|---|---|---|
+| to 14 Nov | `Hold the button on the Seven to confirm` | "confirm" reverses the row's point |
+| to 28 Nov am | the **mechanism** — how to save | the next screen already says it |
+| 28 Nov pm | the **destination** — where the sound goes | current |
+
+The mechanism lines were correctly removed: `Hold for 3 seconds.` is given on
+the next screen and the chooser was previewing it. What that uncovered is that
+the titles alone never said WHERE each row put the sound, which is the one
+thing Daniel needed. **The update row went in the same commit** — see below —
+so the pair he could not tell apart no longer exists.
+
+~~**AND A ROW WENT WITH THEM. `Update “X”` IS DELETED.**~~ — **REVERSED
+29 Nov 2026, after Daniel tested the dialog on hardware.** It and
+`Overwrite Bank N · Preset M` read as the same thing; one writes a file in
+Patches, the other writes the instrument's memory, and no wording tried made
+that legible. Daniel asked twice, of the built dialog, whether they were the
+same action. ~~**The consequence, recorded because it is a real loss and not an
+oversight: there is no longer any way to overwrite an existing library patch.
+Every save makes a copy.**~~ **That loss is what reversed it** — recorded as
+accepted, and a day of using the dialog settled that it was not.
+
+**THE ROW IS BACK, AND IT IS A CORRECTION BUILT ON `37a707a` RATHER THAN AN
+UNDO OF IT.** The reason it went was that the two rows could not be told
+apart; the destination sub-heads added in **the same commit** are what made
+them legible:
+
+```
+Overwrite “Reed Piano”        replaces the patch in your Patches tab
+Overwrite Bank 3 · Preset 5   overwrites the preset on the Seven
+```
+
+So the fix for the confusion arrived beside the deletion, and only the
+deletion turned out not to be needed. **The verb is now the same in all three
+rows** — `Update` was the odd one out, the only row whose verb did not say
+that something already there is replaced, and that was the half the titles
+could not carry.
+
+**AND THE ROWS NOW DIFFER BY DOOR.** ~~`openSaveFlow` serves both and only
+`denyLabel`/`cancelLabel` differ.~~ Save patch asks *"where do you want
+this?"*; the leave guard asks *"don't lose this"* and offers to put the edit
+back where it came from, plus Discard. Full table in
+docs/save-what-you-hear.md §3.
 
 **Three strings changed in that read, and all three were caught by laying the
 set out together rather than by reading any one of them:**
@@ -338,39 +495,194 @@ set out together rather than by reading any one of them:**
 - `Hold the button on the Seven to confirm` → `Holding the button on the Seven
   for three seconds is what saves it`. "Confirm" reads as the app having saved
   and the player approving. The row exists because the opposite is true.
+  **The whole line went on 28 Nov 2026** — the instruction is given on the next
+  screen, by modal-panel.js (`Hold for 3 seconds.` beside the panel drawing,
+  which stays up for the whole hold), and the chooser was previewing it. The
+  "confirm" decision still holds and is now carried by the title: it says
+  `Overwrite`, and a test asserts the word appears nowhere on the row.
 - The failed-borrow line lost `Send CC`. It is a global on the instrument's
   menu and the name of a borrow the app does quietly; in a save dialog it is a
   sentence nobody can act on.
 
-EVERY ROW IS A DESTINATION. Two in ON THE SEVEN, three in Patches — the third
-is the question that used to be a second dialog behind "save to computer"
-(folded in by Daniel, 14 Nov 2026). The rows are in this order on screen.
+EVERY ROW IS A DESTINATION, AND THERE ARE AT MOST TWO — the instrument and
+Patches. ~~Two in ON THE SEVEN, three in Patches — the third is the question
+that used to be a second dialog behind "save to computer" (folded in by Daniel,
+14 Nov 2026).~~ Folding the second dialog in was right and it has not come
+back; the row was wrong. The rows are in this order on screen.
+
+**THE ONE-ROW DIALOG IS EXPECTED, NOT A BUG, AND THERE ARE NOW TWO WAYS TO
+GET ONE.** On Bank 1, unplugged, or with the slot unknown, the Overwrite row
+is absent from **Save patch** and the dialog is Save to Patches plus Discard.
+Daniel agreed to this explicitly — **nobody should restore the "missing"
+row.** The Patches row is the one that never disappears *from that door*,
+which is what lets it still save in all three of those states.
+
+**The second way is the leave guard on a patch of your own**, where the single
+row is the patch overwrite and there is deliberately **no** Patches copy. Both
+one-row shapes are correct and they are not the same shape; a test asserts the
+row SET per door rather than counting rows, because "one row" is not enough to
+tell them apart.
 
 - Dialog title: `Save patch` · from navigating away: `You have unsaved changes` — audition.js
-- Row — update, **Patches only**: `Update “Reed Piano”` + `Writes these values into the patch you have open` — save-plan.js
-  - an unnamed patch: `Update this patch` ⚑ needs a patch saved without a name
-  - absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
-- Row — the Seven: `Overwrite Bank 3 · Preset 5` + `Holding the button on the Seven for three seconds is what saves it` — save-plan.js
+- Row — update, **Patches only**: `Overwrite “Reed Piano”` + `replaces the patch in your Patches tab` — save-plan.js
+  - ~~`Update “Reed Piano”` + `Writes these values into the patch you have open`~~ — deleted 28 Nov 2026, **restored 29 Nov with a new title and sub**
+  - an unnamed patch: `Overwrite this patch` (~~`Update this patch`~~) — never a blank pair of quotes
+  - **NO CONFIRMATION ON THIS ROW** (Daniel, 29 Nov 2026): "Discard is the way
+    out, and a confirmation on top of a confirmation is how people stop
+    reading." Pressing it writes the file. That is safe in a way the Seven row
+    is not — a file write either happens or errors, where a three-second hold
+    may never happen at all.
+  - **FROM THE LEAVE GUARD IT IS THE ONLY ROW**, with no Patches copy beside
+    it: saving a copy is a different request, not "don't lose this"
+  - it was absent for a bank slot (no file behind it), a backup record, and a Bank 1 donor
+  - the naming was not the problem and did not fix it either: the name told the
+    player which FILE, and what he could not tell was that a file was involved
+    at all rather than the preset the row below it names
+- Row — the Seven: `Overwrite Bank 3 · Preset 5` + `overwrites the preset on the Seven` — save-plan.js
+  - ~~+ `Holding the button on the Seven for three seconds is what saves it`~~ (to 28 Nov 2026)
+  - ~~+ `Hold the button on the Seven to confirm`~~ (to 14 Nov 2026)
+  - the sub names the DESTINATION, and "overwrites" is doing the work: this is
+    the only row that costs the player something they already had
+  - **"confirm" must not come back in any form**, on either line. A test
+    asserts the word appears nowhere on the row.
   - with no Send PC, the preset cannot be named honestly: `Overwrite the preset on your Seven`
   - **absent entirely when the Seven is sitting on a Bank 1 preset**, since that
     bank cannot be stored to (hardware, 2026-08-13). A hardware run offered
     `Overwrite Bank 1 · Preset 1` before this was caught, which would have sent
     the player to hold a button the instrument refuses.
-    **OPEN FOR DANIEL — this removes a row and says nothing in its place.**
-    What is left is true (the computer is the only place a Bank 1 edit can go)
-    and "Save to computer" already explains itself, but a player who pressed
-    Save while on Bank 1 may want to be told why the Seven is not on the list.
-    Writing that sentence is a copy decision, so no sentence was invented.
-- Row — the computer: `Save to computer` — save-plan.js
-  - alone: `Adds it to your Patches library. The Seven is untouched`
-  - with the update row above it: `Keeps this patch and saves these values as a separate one`
+### Two lines for Bank 1, one per job
+
+> `Crumar reserves Bank 1 for its 8 models — they cannot be overwritten.`
+> `Bank 1 is reserved for Crumar models`
+
+**Daniel's wording.** The first is 16 Nov 2026 — his 16 Aug 2026 tab-lock
+tooltip with "can not" corrected to "cannot". The second is 17 Nov 2026, for
+the line under Bank 1's rows.
+
+**THE SECOND ONE HAS NO FULL STOP, deliberately** (Daniel, 17 Nov). It is a
+10px uppercase LABEL sitting beside `as of last backup · yesterday`, which has
+no stop either, and a period in a line of small caps reads as a speck. The
+refusal keeps its stop: that one appears in dialog bodies and tooltips, where
+it genuinely is prose. The stop is absent from the **literal**, not hidden by
+CSS — `text-transform` cannot remove a character — so the test that pins the
+wording pins the absence too.
+
+**AND NO LOCK GLYPH BESIDE IT** (Daniel, 17 Nov). It carried the Bank 1 tab's
+own `LOCK` for one revision, on the argument that the tab and the line should
+say one thing with one drawing. They still do: the **tab** has the lock, the
+line has the words. Two padlocks on screen at once — one in the tab strip, one
+directly under the rows it describes — is the same fact drawn twice, and a lock
+beside a line that only DESCRIBES the bank pushes it back towards reading as a
+refusal, which is the distinction below.
+
+**TWO SENTENCES IS NOT A RELAPSE INTO THE TWO-PHRASINGS PROBLEM BELOW**, and
+the difference is which question each answers:
+
+- `BANK1_LOCKED` is a **refusal** — *why did that not work* — and appears at
+  the moment somebody runs into the rule. It names the consequence.
+- `BANK1_FOOT` is a **description** — *what is this bank* — and sits under
+  Bank 1's eight rows whether or not anybody tried anything. Putting the
+  refusal there would tell every player looking at the factory presets that
+  they cannot overwrite something they were not attempting to overwrite,
+  which is how a warning becomes furniture.
+
+What the 16 Nov commit ended was two phrasings in **two files**, drifting with
+nobody owning either. Both of these are literals in `src/save-plan.js` and
+every surface reads them from there:
+
+| where | sentence | what shows it |
+|---|---|---|
+| the Bank 1 tab's lock | refusal | tooltip — `app.js`, `BANK1_LOCK_TIP` |
+| the save dialog | refusal | the note in the Seven row's place — `save-plan.js` |
+| the transfer runner | refusal | three refusals — `transfer-runner.js` |
+| the line under Bank 1's rows | description | `app.js`, `updateBank1Note` → `#bank1-note` |
+
+**IT MOVED ONCE, ON THE DAY IT LANDED.** For its first revision it was in
+`#foot-seven` — the bottom of the whole pane, two elements below the list, in
+12px green sentence case (`.foot-slot`, `color: var(--action-text)`). Three
+things wrong with that and one of them structural: it is a footnote about
+**those eight rows**, exactly like the freshness caveat, so it belongs in the
+same line under the same list. It is now a second span in `#fresh-line`
+wearing `class="fresh"` — which is how "it looks the same as the freshness
+line" is made true rather than copied: font, size, weight, tracking, colour
+and the uppercasing all come from that one rule. **The green is gone** because
+`DESIGN.md` reserves `--action-text` for things that DO something, and this
+line does nothing.
+
+Measured on all four banks: `#bank1-note` and `#bank-asof` both land at right
+385, top 569, 10px/700, 0.7px tracking, uppercase, `rgb(157,148,132)`.
+
+`#foot-seven` is **once again an element with no consumer**, and that is
+deliberate rather than forgotten — its own comment in `index.html` reserves it
+for "Save this bank as a setlist". The JS const that pointed at it is gone, so
+nothing reads as wired that is not.
+
+Which bank counts as the factory's is asked of `ots-freshness.js` rather than
+tested against a literal 1, so the one place that knows stays the one place
+that knows.
+
+**It replaced TWO phrasings of one fact**, which is why the entry is written
+this way. `save-plan.js` said "Bank 1 holds the factory presets and cannot be
+written to." while `app.js` kept its own copy of the tooltip. An inventory
+carrying both implies there are two rules; there is one, and it is the
+instrument's rather than the app's — the sentence says *Crumar* reserves the
+bank, so the app is reporting behaviour rather than announcing a policy.
+
+`test/bank1-locked.test.js` pins both: the refusal's exact wording including
+the em dash and the numeral, that each is a literal in `save-plan.js` alone,
+that no older phrasing survives anywhere in `src/`, that each surface reads
+the shared constant, and that the foot sentence stays a DESCRIPTION — it
+fails if it ever acquires "cannot" or "overwrit", which is the line between
+the two jobs stated as an assertion rather than as prose.
+
+Mutation-checked, 3 for 3 (17 Nov 2026): a second copy of the sentence — even
+the CORRECT sentence — fails two; collapsing `BANK1_FOOT` into `BANK1_LOCKED`
+fails two; and taking away `#foot-seven`'s consumer fails the surfaces test,
+which is the guard that stops it going back to being declared and unused.
+
+- Note — in the Seven row's place on Bank 1, showing the sentence above:
+  - **SETTLED 2026-11-15 (Daniel).** This was OPEN: the row was removed and
+    nothing said why, so a player who pressed Save while on Bank 1 saw only
+    "Save to computer" and was not told where the Seven had gone.
+  - **The wording is REUSED, not written.** Daniel had already written this
+    sentence three times — transfer-runner.js held three copies of the literal
+    — and his reason for reusing it was that a fourth phrasing would have been
+    a fourth thing to keep in sync.
+  - Placed where the row would have been, so it reads as the reason there are
+    fewer options rather than as a warning about something the player did.
+  - A NOTE, not a row: no border, no hover, no cursor, nothing clickable, and
+    deliberately not red or amber. It is a fact about the instrument, not a
+    problem with the save, so it wears the same muted ink as the row subtitles.
+- Row — Patches: `Save to Patches` + `saves a copy to the Patches tab` — save-plan.js
+  - ~~`Save to computer`~~ (to 28 Nov 2026) — it named the DEVICE; this names
+    the place in the app the file appears, which is where the player goes
+    looking for it. "Patches" is a tab he can see, and the sub says the word
+    again so both halves of the row point at the same thing.
+  - ~~alone: `Adds it to your Patches library. The Seven is untouched`~~
+  - ~~with the update row above it: `Keeps this patch and saves these values as a separate one`
     (the contrast is the point: both write to the computer, and the difference
-    is which file)
-- Ways out: `Cancel` · from navigating away: `Discard changes and leave` + `Stay here` — audition.js
+    is which file)~~
+  - **THE SUB NO LONGER VARIES.** There is nothing left to contrast with — the
+    update row is gone — so one line serves every shape of the dialog, and a
+    test pins that it reads identically in all of them.
+  - **`a copy` is the part that cannot be dropped.** It is the only place the
+    dialog now says this save does not touch the preset on the Seven. The old
+    sub said it outright ("The Seven is untouched"); this says it by naming
+    what the save makes instead.
+- Ways out: `Cancel` · from navigating away: `Discard changes` (~~`Discard changes and leave`~~, shortened 28 Nov 2026 — "and leave" named the navigation already under way) + `Stay here` — audition.js
+  - **INVERTED, 28 Nov 2026** — light fill, dark text, in both themes, and the
+    only element in the dialog whose contrast runs opposite to the rows. Daniel
+    asked for red and then dropped it: "fuck red. I just want that button to
+    look different." It says "not one of these rows" without a new colour token
+    and without naming a severity the app has no vocabulary for.
+  - **The known cost, accepted:** it becomes the brightest thing in the dialog,
+    which is the one action that cannot be undone. The quiet ways out — Escape,
+    the corner X, the backdrop — all still mean STAY, so nothing reaches it by
+    accident.
 - Hold screen: `Hold it on the Seven` + `Bank 3 · Preset 5` + `Also save a copy to Patches` + `If you walk away without holding the button, the sound is still on your computer.` — audition.js
 - Failed read: `Nothing was saved — <reason>` / `Nothing was saved — the Seven could not be read.` — audition.js
 - Failed Send CC borrow, **in the save dialog** now rather than as a toast on entering the view (§5b): `Knob moves on the Seven may not have shown on screen. Saving reads the instrument either way.` — audition.js ⚑ needs a refused glb[2] write; REPLACES the toast. It does not name Send CC: see the note at the top of this section
-- A refused update (cannot be reached while the row is correctly absent): `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ unreachable while canUpdate() is correct
+- A refused update: `That one is a record of what the instrument held — save a copy instead` — audition.js ⚑ ~~**now unreachable from this dialog at all**, the update row having been deleted 28 Nov 2026.~~ **REACHABLE AGAIN from 29 Nov 2026** with the row's return — though only as a belt-and-braces refusal, since the row is gated on `canUpdate()`, which already excludes a backup record. `saveLiveToLibrary` carries it on its own line precisely because the protection used to live there, and that is why it survived the row being gone.
 - Library row, under a patch saved off a preset: `from Bank 3 · Preset 5` — library-view.js
   - in a setlist slot row it follows the age: `Created 2 hours ago · from Bank 3 · Preset 5`
   - the flat Patches row shows the slot ALONE, since that row carries no date

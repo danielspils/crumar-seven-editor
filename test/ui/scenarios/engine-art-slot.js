@@ -22,7 +22,7 @@
 // inside. This covers the PLAIN variant, which a library patch gets.
 (async () => {
   await ui.openLibrary();
-  ui.click(await ui.waitEl('.seg-btn[data-tab="patches"]', 'the Patches tab'), 'Patches');
+  await ui.selectTab('patches');
   await ui.sleep(600);
   const row = ui.$('#library .lib-row.lib-patch');
   ui.check(!!row, 'a patch of your own to select');
@@ -33,9 +33,80 @@
   const art = ui.$('#detail .engine-art');
   ui.check(!!art, 'the detail panel has an instrument slot');
   if (!art) return;
-  ui.check(!art.classList.contains('engine-carousel'),
-    `and it is the plain variant, not the carousel (${art.className})`);
-  if (art.classList.contains('engine-carousel')) return;
+  // WHICHEVER SLOT IS THERE, and since 18 Nov 2026 that is the carousel's.
+  //
+  // THIS ASSERTED THE PLAIN VARIANT and had to stop, because the plain
+  // variant is no longer reachable from here: the stack renders offline now
+  // (Daniel's call — he demonstrates the app without a Seven), so a library
+  // patch gets `.engine-art.engine-carousel` in both states.
+  //
+  // A FINDING WHILE CHANGING THIS, reported rather than acted on: with
+  // `connected` gone from the condition, renderer.js's plain-variant branch
+  // is gated on `canPickSound` alone — and app.js sets that in BOTH
+  // selection branches, unconditionally. So that branch is now unreachable,
+  // and the `noPickReason` tooltip it carries was ALREADY dead before this
+  // change: nothing in src/ ever assigns it. The only live plain path left
+  // is soundCarousel's own early return when a library has fewer than two
+  // sounds. Left in place; deleting a fallback is a decision, not a tidy-up.
+  //
+  // SO IT SKIPS, AND SAYS WHICH KIND OF SKIP IT IS. This is a precondition
+  // the scenario cannot control — the app no longer produces the thing it
+  // measures — and not a result the feature is responsible for, which is the
+  // distinction CLAUDE.md requires a skip to state.
+  //
+  // IT IS NOT POINTED AT THE CAROUSEL'S BOX INSTEAD, which was tried and is
+  // wrong: this works by swapping `art.innerHTML` for a bare drawing and
+  // re-measuring, and the two variants size their images by different rules
+  // (`.engine-carousel .car-face img { height: 100% }` against the plain
+  // `height: auto`). Injected into the stack's box the images overflowed —
+  // Venice Grand Open 172px into a 128px slot — which measures the mismatch
+  // between the two sets of rules, not the guarantee. carousel-stack.js
+  // covers the stack's own box: .engine-stage, fixed at 162x134.
+  ui.note(`the slot is ${art.className}`);
+  if (art.classList.contains('engine-carousel')) {
+    ui.note('the PLAIN variant is not reachable here any more — skipping');
+    // THE REASON SAID "offline" AND WAS MISREAD IN A DEVICE PASS. It read
+    // "the plain instrument slot is no longer rendered offline", which invites
+    // exactly the wrong conclusion when the Seven IS attached: that the skip
+    // happened because nothing was plugged in. The plain variant is gone in
+    // BOTH states — that is the whole point of the stack rendering offline —
+    // so the reason should not name one of them. (It also contained the word
+    // "instrument", which the suite's old skip test matched; that test is
+    // narrowed now, but a reason that only reads correctly next to a
+    // particular regex is a reason worth rewriting anyway.)
+    //
+    // AND THE REASON SAID MORE THAN IT KNEW, which nearly became a recorded
+    // finding on 29 Nov 2026. "No longer rendered in either state" was read
+    // as settling index.html's open question of 18 Nov — whether the plain
+    // variant has any reachable state left. IT DOES NOT SETTLE IT, and
+    // `5c31cf6` ("The plain instrument picture is ALIVE — nothing deleted")
+    // is the evidence: select a bank slot, select a library patch, delete
+    // that patch. The two trash sites null `libSelected` themselves, so
+    // `refreshLibrary`'s reset is skipped, `lastTouched` stays 'library'
+    // while `currentPatch()` answers from the device selection, and the view
+    // falls through both `canPickSound` arms. The plain-variant CSS is still
+    // in index.html and the `noPickReason` branch is still in renderer.js.
+    //
+    // WHY NO SCENARIO FINDS IT: the delete is behind
+    // `window.sevenAPI.library.contextMenu()`, a NATIVE Electron menu built
+    // in the main process, and a DOM scenario cannot click one. So the state
+    // is reachable by a PERSON and not by this suite.
+    //
+    // "THE SCENARIO CANNOT REACH IT" IS NOT "IT HAS NO REACHABLE STATE."
+    // Two different claims, and this project has a rule about exactly that
+    // distinction — AN UNDETECTABLE RISK IS NOT A DEMONSTRATED ONE, which is
+    // the same error run the other way: when you find you cannot detect
+    // something, you have learned about your instruments, not the world. The
+    // reason names its own blind spot now, because a skip reason that reads
+    // as a finding is how this nearly became one.
+    return {
+      skipped: 'the stack renders in both states here, so this path cannot '
+        + 'reach the plain variant — which is NOT gone: its entry gesture '
+        + '(delete the selected patch while a bank slot is selected) is '
+        + 'behind a native context menu no DOM scenario can click. See '
+        + '5c31cf6.',
+    };
+  }
 
   const save = () => ui.$('#save-live-btn');
   const firstParam = () => ui.$('#detail .param');

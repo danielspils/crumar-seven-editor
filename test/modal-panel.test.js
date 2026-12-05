@@ -169,8 +169,14 @@ test('an unreadable drawing gives nothing, rather than a broken picture', () => 
 // The DOM half, against the smallest fake that can express the thing under
 // test: a grid of 32 groups with a `.led` and a `.btn-face` each, and a lamp
 // per row. The real one is the scenario; what matters here is the mapping from
-// (saved, current) to which lights are on, which is arithmetic and belongs in
+// (done, current) to which lights are on, which is arithmetic and belongs in
 // a test that runs on every commit.
+//
+// `done` WAS A COUNT CALLED `saved` UNTIL 29 Nov 2026. These tests all passed
+// against that, and all of them would have kept passing while the grid lit the
+// wrong banks — because every one of them described a contiguous run from slot
+// 0, which is the one shape where a count and a set agree. The non-contiguous
+// test at the bottom is the one that could not have been written before.
 function fakeGrid() {
   // Written out rather than cleverly, so the fake cannot be the thing that is
   // wrong: a plain object per node with a real toggle.
@@ -224,10 +230,15 @@ function fakeGrid() {
 }
 
 const count = (arr) => arr.filter(Boolean).length;
+// The slots a contiguous run has reached by the time it is reading `n`, which
+// is what the real feed produces: 0..n inclusive, since a slot is reached the
+// moment its read starts.
+const upTo = (n) => new Set(Array.from({ length: n + 1 }, (_, i) => i));
+const litIndexes = (g) => g.lit().map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
 
 test('a run in progress lights what it has reached, and presses the one in hand', () => {
   const g = fakeGrid();
-  paintBackup(g, { saved: 11, current: 11 });   // slot 12 of 32, 0-based 11
+  paintBackup(g, { done: upTo(11), current: 11 });   // slot 12 of 32, 0-based 11
   assert.strictEqual(count(g.lit()), 12, 'twelve lit: eleven finished plus the one being read');
   assert.deepStrictEqual(g.pressed().map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [11]);
   assert.deepStrictEqual(g.banksLit(), [false, true, false, false], 'bank 2 lamp follows the run');
@@ -244,7 +255,7 @@ test('a run in progress lights what it has reached, and presses the one in hand'
 // DARK NEVER MEANS DONE.
 test('all 32 are lit at the end, whatever was actually written', () => {
   const g = fakeGrid();
-  paintBackup(g, { saved: 32, current: null });
+  paintBackup(g, { done: upTo(31), current: null });
   assert.strictEqual(count(g.lit()), 32, 'every slot lit');
   assert.strictEqual(count(g.pressed()), 0, 'nothing is being read any more');
   assert.deepStrictEqual(g.banksLit(), [false, false, false, false]);
@@ -255,18 +266,89 @@ test('all 32 are lit at the end, whatever was actually written', () => {
 // a light ever retracts.
 test('an aborted run retracts the light on the slot it never finished', () => {
   const g = fakeGrid();
-  paintBackup(g, { saved: 11, current: 11 });
+  paintBackup(g, { done: upTo(11), current: 11 });
   assert.strictEqual(count(g.lit()), 12);
-  paintBackup(g, { saved: 11, current: null });
+  // The final paint: slot 11 was reached but never finished, so app.js removes
+  // it from the set before painting. THE SET IS WHAT RETRACTS THE LIGHT — the
+  // old version got here by passing a smaller count, which happened to mean
+  // the same thing only because the run was contiguous.
+  const finished = upTo(11);
+  finished.delete(11);
+  paintBackup(g, { done: finished, current: null });
   assert.strictEqual(count(g.lit()), 11, 'the unfinished slot goes dark');
+  assert.deepStrictEqual(litIndexes(g), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    'and it is slot 11 specifically that went dark, not merely one of them');
 });
 
 test('nothing is lit before the first slot is reached', () => {
   const g = fakeGrid();
-  paintBackup(g, { saved: 0, current: null });
+  paintBackup(g, { done: new Set(), current: null });
   assert.strictEqual(count(g.lit()), 0);
 });
 
+// THE REGRESSION THIS CHANGE EXISTS TO CATCH, and it is unreachable through
+// the real runner today — nothing skips a slot yet, which is exactly why the
+// bug could sit in a hardware-verified view for a fortnight. Asserted against
+// paintBackup directly for that reason.
+//
+// UNDER THE OLD `i < saved` THIS LIT SLOTS 1-24: a set of 24 slots read as a
+// count of 24 lights the first 24 boxes — banks 1, 2 and 3 — while the
+// instrument is reading banks 2, 3 and 4. Confidently wrong for the whole
+// run, which is worse than dark.
+test('a run that skipped Bank 1 lights Bank 1 dark and the rest lit', () => {
+  const g = fakeGrid();
+  const done = new Set();
+  for (let i = 8; i < 32; i += 1) done.add(i);
+  paintBackup(g, { done, current: null });
+
+  assert.strictEqual(count(g.lit()), 24, 'twenty-four lit, not thirty-two');
+  const lit = litIndexes(g);
+  assert.deepStrictEqual(lit.slice(0, 3), [8, 9, 10],
+    'the lit run STARTS at slot 9 (0-based 8) — Bank 2 preset 1');
+  assert.strictEqual(lit[lit.length - 1], 31, 'and ends at slot 32');
+  for (let i = 0; i < 8; i += 1) {
+    assert.ok(!g.lit()[i], `Bank 1 preset ${i + 1} is dark`);
+  }
+  // THE BANK THE LAMP FOLLOWS comes off `current`, so a skipped run with
+  // nothing in hand lights no lamp — the picture does not claim a position.
+  assert.deepStrictEqual(g.banksLit(), [false, false, false, false]);
+});
+
+// The same skip, mid-run, with a slot in hand: the cap and the lamp must name
+// the bank the instrument is actually on rather than the one a count implies.
+test('a skipped run in progress names the bank it is really on', () => {
+  const g = fakeGrid();
+  const done = new Set();
+  for (let i = 8; i <= 23; i += 1) done.add(i);   // banks 2 and 3 done
+  paintBackup(g, { done, current: 24 });           // now reading bank 4 preset 1
+
+  assert.deepStrictEqual(g.pressed().map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [24]);
+  assert.deepStrictEqual(g.banksLit(), [false, false, false, true],
+    'the lamp is on bank 4, where the instrument is');
+  assert.deepStrictEqual(g.banksCurrent(), [false, false, false, true]);
+  assert.ok(!g.lit()[0] && !g.lit()[7], 'and Bank 1 is still dark');
+});
+
 test('painting a grid that is not there does nothing rather than throwing', () => {
-  assert.doesNotThrow(() => paintBackup(null, { saved: 4, current: 4 }));
+  assert.doesNotThrow(() => paintBackup(null, { done: upTo(4), current: 4 }));
+});
+
+// A caller handing over an array rather than a Set gets the same picture. One
+// MEANING, two containers — not the conflation the `saved` note is about.
+test('an array of slot indices paints the same as a Set', () => {
+  const a = fakeGrid();
+  const b = fakeGrid();
+  paintBackup(a, { done: [0, 1, 2, 30], current: null });
+  paintBackup(b, { done: new Set([0, 1, 2, 30]), current: null });
+  assert.deepStrictEqual(litIndexes(a), [0, 1, 2, 30]);
+  assert.deepStrictEqual(litIndexes(a), litIndexes(b));
+});
+
+// AND NOTHING IS LIT BY DEFAULT. `done` defaulting to a count of 0 used to
+// make this true by arithmetic; it is now true because the set is empty, and
+// a caller that forgets the argument must not light the whole grid.
+test('a call with no done set lights nothing', () => {
+  const g = fakeGrid();
+  paintBackup(g, { current: 3 });
+  assert.deepStrictEqual(litIndexes(g), [3], 'only the slot in hand');
 });

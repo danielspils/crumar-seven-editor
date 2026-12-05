@@ -72,22 +72,40 @@
     const slot = deps.getSlot && deps.getSlot();
     const onFactoryBank = !!slot && slot.bank === 0 && deps.lastTouchedDevice && deps.lastTouchedDevice();
 
-    // A Crumar capture on disk. Editing it in place is refused — it seeds
+    // ~~A Crumar capture on disk. Editing it in place is refused — it seeds
     // every generated patch of its model — so the way to edit it is offered
     // here, BEFORE any editing, rather than turning up as a copy you did not
-    // ask for at save time (Daniel, 2026-08-14).
-    const donorEntry = (deps.getEntries() || []).find(
-      (e) => e.file === target.file && (e.patchIndex || 0) === (target.patchIndex || 0)
-    );
-    // ONE CONTROL, THREE CONTEXTS (Daniel, 2026-08-21).
+    // ask for at save time (Daniel, 2026-08-14).~~
     //
-    //   ON THE SEVEN   "Save as new patch"  ALWAYS available
-    //   Backups        "Save as new patch"  when something has drifted
-    //   Patches        "Save patch"         when something has drifted
+    // `donorEntry` AND `isBackupRecord` AND `savesAsNew` ALL STOOD HERE and
+    // went together on 29 Nov 2026, in that order, because each had exactly
+    // one consumer and they formed a chain: donorEntry fed isBackupRecord,
+    // which fed savesAsNew, which fed the label and `data-save-mode`. Take
+    // the label and the attribute and nothing reads any of them.
     //
-    // The label names the DESTINATION, never "save edits": a backup is not
+    // THE DONOR PROTECTION ITSELF IS NOT AFFECTED and must not be thought to
+    // be: it lives in `canUpdate()` and in `saveLiveToLibrary`, which refuse
+    // a Bank 1 donor on their own lines (see the note at canUpdate — "the
+    // donor test is written out even though a Bank 1 patch is ALSO a backup
+    // record", so the day the record rule changes the donors do not lose
+    // their protection silently). What went from here is only the label's
+    // inference about it.
+    //
+    // ~~ONE CONTROL, THREE CONTEXTS (Daniel, 2026-08-21).~~
+    //
+    //   ~~ON THE SEVEN   "Save as new patch"  ALWAYS available~~
+    //   ~~Backups        "Save as new patch"  when something has drifted~~
+    //   ~~Patches        "Save patch"         when something has drifted~~
+    //
+    // **ONE CONTROL, ONE LABEL, THREE AVAILABILITIES** is the claim now. The
+    // contexts still differ in WHEN the button appears — always on the Seven,
+    // on drift elsewhere — and no longer in what it says.
+    //
+    // ~~The label names the DESTINATION, never "save edits": a backup is not
     // written to and cannot be, so a label promising to save into one would be
-    // describing something the app refuses to do.
+    // describing something the app refuses to do.~~ The DIALOG names the
+    // destination now, which is the whole point of the change: a backup
+    // record's chooser offers Save to Patches and nothing else.
     //
     // ON THE SEVEN is always on because there is no file behind a bank slot to
     // compare against. The app knows only what that slot held at the last
@@ -96,8 +114,6 @@
     // know what the slot contained. An always-available control claims
     // nothing; a drift marker there would be a guess.
     const onSeven = !!(deps.lastTouchedDevice && deps.lastTouchedDevice());
-    const isBackupRecord = !!(donorEntry && donorEntry.origin && donorEntry.origin.kind === 'backup');
-    const savesAsNew = onSeven || isBackupRecord;
     // ON THE SEVEN IT IS JUST "Save patch" NOW, and the two destinations are
     // explained inside the modal instead of being compressed into a label.
     // "Save as new patch" is what Daniel could not read in the moment — "What
@@ -106,10 +122,30 @@
     // the instrument or the computer, and that question belongs where both
     // answers are visible at once.
     //
-    // Elsewhere the label is unchanged: on a backup record "Save as new patch"
-    // names the destination correctly and is the whole truth about what the
-    // button does, a record never being written to.
-    const saveLabel = onSeven ? 'Save patch' : (savesAsNew ? 'Save as new patch' : 'Save patch');
+    // ~~Elsewhere the label is unchanged: on a backup record "Save as new
+    // patch" names the destination correctly and is the whole truth about what
+    // the button does, a record never being written to.~~
+    //
+    // **SUPERSEDED 29 Nov 2026 — IT IS "Save patch" IN EVERY CONTEXT NOW.**
+    // The reasoning above was right and is now SPENT, which is a different
+    // thing from having been wrong: the long label existed to name the
+    // destination back when the dialog behind it did not. It does now. The
+    // chooser says "Save to Patches / saves a copy to the Patches tab" in
+    // words, with the other destinations beside it, so the button was saying
+    // the same thing twice.
+    //
+    // AND SAYING IT IN A COLUMN TOO NARROW TO SHOW IT. `.save-slot` carries
+    // `overflow: hidden`, and in a setlist or on a backup record the engine
+    // column's text track cut "Save as new patch" to "Save as new patc"
+    // (Daniel, on screen). THE LABEL IS THE WRONG THING TO FIX WITH WIDTH:
+    // item 18 settled that geometry four days ago with a measured 104px floor
+    // and a picture that yields, and re-opening it for a string would be the
+    // wrong lever.
+    //
+    // The old comment is kept because it is the record of a label doing a
+    // dialog's job — worth recognising the next time a control's text starts
+    // explaining a destination.
+    const saveLabel = 'Save patch';
 
     const bar = (live, note, kind = '') =>
       `<div class="audition-bar ${live ? 'is-live' : 'is-idle'}">` +
@@ -128,7 +164,7 @@
       // `live` is this bar's own argument — whether anything has drifted — so
       // the button follows drift everywhere except ON THE SEVEN, where it is
       // always present because there is no file to compare against.
-      // TWO STATES, BOTH CLICKABLE (out/save-what-you-hear.md §3). Outlined
+      // TWO STATES, BOTH CLICKABLE (docs/save-what-you-hear.md §3). Outlined
       // with nothing changed, solid once something has — the button was always
       // reachable on a bank slot, and now it says which of the two it is
       // rather than only appearing when it has something to ask for.
@@ -136,7 +172,19 @@
       // Outlined is NOT disabled. Saving an untouched slot to the library is a
       // real thing to want — it is how an unedited factory preset gets pulled
       // into Patches — and it is what this control has always done here.
-      `<button type="button" id="save-live-btn" data-save-mode="${savesAsNew ? 'new' : 'overwrite'}"` +
+      // `data-save-mode` STOOD HERE and is gone (29 Nov 2026). It reported
+      // `new` or `overwrite` off `savesAsNew`, and it had NO consumer in
+      // `src/` at all — the only reader in the repo was
+      // save-button-contexts.js, so it was a test-only surface and the test
+      // was reading something nothing else read.
+      //
+      // IT HAD ALSO GONE WRONG. It claimed `overwrite` in Patches, which was
+      // an inference the save chooser replaced: from 29 Nov the chooser
+      // decides the destination from the door and the origin, and in Patches
+      // it can offer a patch overwrite or a copy depending on what is open.
+      // An attribute asserting a distinction the app no longer makes is worse
+      // than no attribute, because a test can pass on it.
+      `<button type="button" id="save-live-btn"` +
       `${onSeven
         ? ` class="${live ? 'is-ready' : 'is-quiet'}"`
         : (live ? '' : ' class="is-hidden" tabindex="-1" aria-hidden="true" disabled')}>` +
@@ -270,16 +318,53 @@
   let pendingSend = null;
   let auditionInFlight = false;
 
+  // WHEN THE WRITE STARTED, so a stuck flag can be told from a busy one.
+  //
+  // `sendInFlight` is cleared in a `finally`, so an exception cannot strand
+  // it. A PROMISE THAT NEVER SETTLES CAN: `finally` never runs, the flag
+  // stays true for the life of the page, and every later press is folded
+  // silently into `pendingSend`. That is the one mechanism consistent with
+  // Daniel's report of pills that neither acted nor said why and came back
+  // after a reload — a reload is exactly what clears module state.
+  //
+  // UNPROVEN AS THE CAUSE. It is reported here as the mechanism this guards,
+  // not as a diagnosis, because nothing captured the state while it was
+  // happening.
+  let sendStartedAt = 0;
+  // Generous on purpose. A single setParam round trip measured ~12ms on
+  // Daniel's unit (the whole 39-parameter effects chain takes 483ms), so four
+  // seconds is hundreds of times the normal cost and cannot fire on a merely
+  // slow instrument. It is a floor under "nothing is happening", not a
+  // timeout on the write.
+  const STUCK_MS = 4000;
+  const sendIsStuck = () => sendInFlight && (Date.now() - sendStartedAt) > STUCK_MS;
+
   async function sendEdit(key, value, opts = {}) {
     if (!isLive()) return;
     if (sendInFlight) { pendingSend = { key, value, opts }; return; } // coalesce a drag
     sendInFlight = true;
+    sendStartedAt = Date.now();
     // What the parameter held before this write — the thing an undo puts back.
     // Read before the send, because the send overwrites it.
     const before = liveEdit.params[key];
     try {
       const r = await window.sevenAPI.midi.setParam(key, value);
-      if (r.ok) {
+      // A REPLY THAT IS NOT THERE IS NOT A SUCCESS (18 Nov 2026).
+      //
+      // This read `r.ok` straight away, so a null or undefined reply threw
+      // `Cannot read properties of null`. handleStatePill calls sendEdit
+      // WITHOUT await and without a .catch, so that throw became an unhandled
+      // rejection: no toast, no note, and — because the throw jumps past it —
+      // no deps.renderDetail() either. THE PILL WOULD SIT THERE DOING
+      // NOTHING, which is one of the shapes Daniel's inert-pills report could
+      // have taken.
+      if (!r) {
+        auditionNote = {
+          kind: 'is-error',
+          text: 'The Seven did not answer that change. Try again.',
+          file: liveEdit.file,
+        };
+      } else if (r.ok) {
         // An edit to the instrument's buffer joins the app's one undo stack,
         // so Cmd-Z means the same thing here as it does in the library. Not
         // recorded when the undo IS the caller, or the stack would grow a rung
@@ -324,14 +409,108 @@
       ccTimers.delete(key);
       if (!isLive()) return;
       const r = await window.sevenAPI.midi.readParam(key);
-      if (r && r.ok && liveEdit.params[key] !== r.value) {
+      if (r && r.ok && liveEdit && liveEdit.params[key] !== r.value) {
         liveEdit.params[key] = r.value;
         // Follow the value either way — the panel is the truth about the
         // buffer. But only call it UNSAVED WORK if it was not the recall's own
         // burst describing what it just loaded.
+        //
+        // THAT SENTENCE WAS HERE FROM THE START AND NOTHING DID IT. settling()
+        // was written for exactly this on 2026-08-13, after a recall's 22-CC
+        // burst marked a brand-new session dirty before anyone had touched the
+        // instrument — and it was defined, set, and never called. This is its
+        // caller. Inside the window the reading describes what was just
+        // LOADED, so the baseline moves with the working copy and nothing is
+        // reported as the player's edit.
+        if (settling()) liveEdit.baseline[key] = r.value;
         deps.renderDetail();
       }
     }, 80));
+  }
+
+  // WHAT A READING OFF THE INSTRUMENT DOES TO THE WORKING COPY — in one
+  // place, because there are now two callers and the rule is subtle enough
+  // that two copies of it would drift. The decision itself is in
+  // src/drift.js (absorbPanelRead) and is unit-tested there; this is the part
+  // that touches `liveEdit`.
+  //
+  // A VALUE READ FROM THE INSTRUMENT IS NOT AN EDIT. The first reading of a
+  // parameter establishes what this session started from — the record the
+  // baseline was seeded from was simply out of date — so the baseline moves
+  // with it. Without that, one stale parameter in a backup made every visit to
+  // that slot report unsaved changes nobody had made (measured on Bank 3
+  // Preset 5: zd6_br, record 0, instrument 1).
+  //
+  // SEEN, whether or not it differed. Marking only on a difference would let a
+  // parameter that happened to match at first be absorbed as "first" later,
+  // swallowing a real edit.
+  function absorbOneRead(key, reading) {
+    if (!liveEdit) return false;
+    const firstSeen = !liveEdit.panelSeen[key];
+    liveEdit.panelSeen[key] = true;
+    const verdict = SevenDrift.absorbPanelRead({
+      firstSeen,
+      // Anything outstanding is the player's: a send that has gone out and not
+      // been echoed is a value they asked for.
+      editInFlight: sendInFlight || !!pendingSend,
+      current: liveEdit.params[key],
+      reading,
+    });
+    if (!verdict.changed) return false;
+    liveEdit.params[key] = verdict.param;
+    if (verdict.baseline) liveEdit.baseline[key] = verdict.param;
+    return true;
+  }
+
+  // ---- B7: THE PANEL IS A CACHED VIEW, SO ASK BEFORE A DRAG WRITES ---------
+  //
+  // THE BUG. A bar writes the pointer's ABSOLUTE position (intentFrom:
+  // `pct * max`). When the instrument has moved without the app originating
+  // the change, the number on screen is stale — so a player who sees 0 and
+  // aims for 32 moves the device from 113 to 32: the opposite direction from
+  // what they asked, by 81. Measured 15 Nov 2026 on hardware
+  // (test/ui/scenarios/fx2-delay-display.js). It self-corrects on the write
+  // that does the damage, which is why three sessions on B5 never caught it.
+  //
+  // THE FIX, Daniel's call 16 Nov 2026: read THAT ONE PARAMETER at the moment
+  // the slider is grabbed, put the true value on screen, and let the drag
+  // start from there. One parameter, at the grab — not on hover, not on view
+  // entry, not the whole panel. A single read is ~13ms measured
+  // (param-read-cost.js, median of 25), which is inside the 100ms a press
+  // absorbs; the whole buffer is ~1437ms and would be a stall.
+  //
+  // NOT A RELATIVE DRAG. That fixes the symptom and adds a new lie — the
+  // handle at 0 while the device holds 113, so dragging to the far right
+  // stops meaning 127. A control that looks absolute and behaves relative is
+  // worse than one that is briefly wrong, and it would cost the deliberate
+  // "press anywhere on the track, no handle to hunt for" interaction across
+  // every control in the app.
+  //
+  // A FAILED READ MUST NOT SWALLOW THE GESTURE. If the instrument does not
+  // answer inside the budget the drag proceeds on the old behaviour: a rare
+  // wrong value beats a control that sometimes does not work because MIDI
+  // hiccuped. The timeout is what makes that true — without it a lost reply
+  // leaves the press waiting forever.
+  const GRAB_READ_MS = 120;
+
+  async function readBeforeDrag(key) {
+    if (!isLive()) return false;
+    let r = null;
+    try {
+      r = await Promise.race([
+        window.sevenAPI.midi.readParam(key),
+        // Resolves null rather than rejecting: a timeout here is not an error,
+        // it is the decision to carry on. The abandoned read settles later and
+        // is ignored, which is harmless — readParam has no side effect.
+        new Promise((res) => { setTimeout(() => res(null), GRAB_READ_MS); }),
+      ]);
+    } catch {
+      return false;                       // the same answer as a timeout
+    }
+    if (!r || !r.ok || !liveEdit) return false;
+    const moved = absorbOneRead(key, r.value);
+    if (moved) deps.renderDetail();
+    return moved;
   }
 
   // The six panel-owned Clavi tabs announce nothing (flag=0, cc=-1), so the
@@ -349,13 +528,17 @@
       let changed = false;
       for (const key of PANEL_OWNED) {
         const r = await window.sevenAPI.midi.readParam(key);
-        if (r && r.ok && liveEdit && liveEdit.params[key] !== r.value) {
-          liveEdit.params[key] = r.value;
-          changed = true;
-        }
+        if (!r || !r.ok || !liveEdit) continue;
+        // SEEN, whether or not it differed. Marking only on a difference would
+        // let a parameter that happened to match at first be absorbed as
+        // "first" later, swallowing a real edit.
+        // THE SAME RULE THE GRAB READ USES — absorbOneRead above, which is
+        // where the reasoning lives. Two copies of it would drift, and the
+        // half that drifted would be the one nobody was looking at.
+        if (absorbOneRead(key, r.value)) changed = true;
       }
-      // A tab move is the PLAYER's edit, not ours — it makes the buffer differ
-      // from the saved patch, so it counts as unsaved work like any other.
+      // A tab move AFTER that is the PLAYER's edit — it makes the buffer differ
+      // from what this session started with, so it counts as unsaved work.
       if (changed) deps.renderDetail();
     }, 1000);
   }
@@ -437,23 +620,61 @@
   };
 
   async function offerAudition() {
-    if (offering || auditionInFlight) return;
+    // EVERY PATH THAT REFUSES TO OPEN A SESSION DROPS THE PENDING MOVE
+    // (5 Dec 2026). `applyPendingIntent` already states the rule — "a pending
+    // move is a one-shot: if the send fails or the offer is declined, it is
+    // dropped rather than lying in wait" — and only the LAST branch of this
+    // function was keeping it. The four guards below returned with the intent
+    // still set, so a refused reach left a move lying in wait for the next
+    // successful entry.
+    //
+    // IT WAS REACHABLE, AND NOT ONLY BY THE CONTROL THAT SET IT. `app.js`
+    // calls `offerAudition()` on its own for a mode dropdown, with no intent
+    // of its own to overwrite a stale one. So: press a pill (or a bar) while
+    // disconnected and get the toast, plug in, then change a dropdown — and
+    // the session would open and fire the earlier flip. A write the player
+    // did not ask for, at a moment they were doing something else.
+    //
+    // Pre-existing for bars and range handles since 2026-08-12; found while
+    // adding the pill to the same mechanism, which is what made it worth
+    // closing rather than noting.
+    //
+    // SILENT NO LONGER (Daniel, 18 Nov 2026). Both of these flags are cleared
+    // in a `finally`, so only a promise that never settles can strand them —
+    // and if one is stranded, every press from then on returned here and did
+    // nothing at all, with no way for the player to tell that from a dead
+    // control. Whether this is what happened on the instrument is not
+    // established; that it CAN happen and would be invisible is.
+    if (offering || auditionInFlight) {
+      pendingIntent = null;
+      toast('Still working on the last thing you asked for');
+      return;
+    }
     // Already live: this control simply isn't editable — an inert row, or a
     // shape with no live handler yet (the pedal's range pair). Offering to
     // start audition mode here walked the whole entry path and ended up
     // pressing the button that now reads "Reset sound", which asks about
     // discarding the very edits the user was in the middle of making.
-    if (isLive()) return;
+    if (isLive()) { pendingIntent = null; return; }
     // No cooldown and no once-per-patch memory: reaching for a control IS the
     // request to edit, so it asks every time. The modal-on-every-touch loop
     // this once guarded against was the recall echo ending live sessions, and
     // that is fixed at the source — suppressing the offer only left someone
     // who dismissed it with controls that did nothing at all.
     if (!isConnected()) {
+      pendingIntent = null;
       toast('Connect the Seven to edit sounds');
       return;
     }
-    if (!auditionTarget()) return;
+    // AND THIS ONE TOO. No target means nothing is selected to make live, and
+    // returning in silence left the player pressing a control that could
+    // never do anything. It is a real state — the pane can be open with no
+    // patch chosen — so it gets a sentence rather than a fix.
+    if (!auditionTarget()) {
+      pendingIntent = null;
+      toast('Choose a patch first — there is nothing to edit yet');
+      return;
+    }
     offering = true;
     try {
       // No modal on this path. Touching a control is already the request, so
@@ -490,6 +711,19 @@
     const key = row.dataset.key;
     const setter = el.closest('[data-set]');
     if (setter) return { key, value: Number(setter.dataset.set) };
+    // A RANGE HANDLE CARRIES ITS OWN KEY, which is not the row's. Without
+    // this the pedal's range opened a session and then dropped the move that
+    // asked for it, so you had to drag twice — once to be let in, once to
+    // mean it.
+    const grip = el.closest('.range-handle[data-range-key]');
+    if (grip) {
+      const track = grip.closest('.param-rangebar');
+      const rMax = Number(track && track.dataset.rangeMax);
+      const rRect = track && track.getBoundingClientRect();
+      if (!rRect || !rRect.width || !Number.isFinite(rMax)) return null;
+      const rPct = Math.max(0, Math.min(1, (e.clientX - rRect.left) / rRect.width));
+      return { key: grip.dataset.rangeKey, value: Math.round(rPct * rMax) };
+    }
     const bar = el.closest('.param-bar');
     if (bar) {
       const rect = bar.getBoundingClientRect();
@@ -510,9 +744,74 @@
     await sendEdit(intent.key, intent.value);
   }
 
+  // THE EXPRESSION PEDAL'S RANGE: two handles, two parameters, one row.
+  //
+  // It needs its own handler because every other row carries ONE key, on the
+  // row, and rowKeyOf() reads it from there. This row carries two, so a press
+  // on the track cannot say which parameter it meant — the key comes off the
+  // HANDLE instead (data-range-key).
+  //
+  // GRAB THE HANDLE YOU PRESSED, not the nearest value. Nearest-wins reads
+  // well until the two coincide, and min EQUAL to max is a state Daniel
+  // wants reachable — at which point "nearest" is a coin toss and the row
+  // becomes unpredictable exactly where it is most delicate. Pressing a
+  // handle is unambiguous, and when they overlap the one on top takes it and
+  // dragging it away reveals the other.
+  //
+  // NO CLAMPING BETWEEN THEM. min above max reverses the pedal (manual), and
+  // min equal to max leaves it no travel; clamping the handles to each other
+  // would delete both states while looking like tidiness.
+  el.addEventListener('pointerdown', async (e) => {
+    const grip = e.target.closest('.param.is-live .range-handle[data-range-key]');
+    if (!grip) return;
+    e.preventDefault();
+    const key = grip.dataset.rangeKey;
+    const track = grip.closest('.param-rangebar');
+    const max = Number(track && track.dataset.rangeMax);
+    if (!key || !track || !Number.isFinite(max)) return;
+
+    // THE SAME READ-FIRST DISCIPLINE AS THE BARS (B7): ask the instrument what
+    // this parameter actually is before writing from what the panel believes.
+    let released = false;
+    const earlyUp = () => { released = true; };
+    window.addEventListener('pointerup', earlyUp, { once: true });
+    const corrected = await readBeforeDrag(key);
+    window.removeEventListener('pointerup', earlyUp);
+    if (!isLive()) return;
+
+    // RE-QUERIED AFTER THE READ. A correction re-renders the detail pane, and
+    // the node measured before it is detached — a detached node reports zeros
+    // from getBoundingClientRect rather than throwing, which would read as a
+    // track that teleported to the origin.
+    const liveTrack = corrected
+      ? (el.querySelector(`.param.is-live[data-key] .range-handle[data-range-key="${key}"]`)
+        || grip).closest('.param-rangebar')
+      : track;
+    const rect = liveTrack.getBoundingClientRect();
+    if (!rect.width) return;
+
+    const valueAt = (clientX) => {
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      return Math.round(pct * max);
+    };
+    let last = null;
+    const move = (ev) => {
+      const v = valueAt(ev.clientX);
+      if (v !== last) { last = v; sendEdit(key, v); }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    move({ clientX: e.clientX });
+    if (released) return;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+
   // Bars: press or drag anywhere along the track. Value follows the pointer,
   // rounded to the parameter's own range — no separate handle to hunt for.
-  el.addEventListener('pointerdown', (e) => {
+  el.addEventListener('pointerdown', async (e) => {
     const idleBar = e.target.closest('.param:not(.is-live) .param-bar');
     if (idleBar) {
       // Remember where on the bar they pressed; the click handler that follows
@@ -522,11 +821,46 @@
     }
     const bar = e.target.closest('.param.is-live .param-bar');
     if (!bar) return;
+    // BEFORE ANY await. preventDefault is only honoured while the event is
+    // still being dispatched, so it cannot move below the read.
     e.preventDefault();
     const info = rowKeyOf(bar);
     if (!info) return;
-    e.preventDefault();
-    const rect = bar.getBoundingClientRect();
+    // The press position, taken now: `e` survives the await but the element
+    // may not, and reading it here keeps the two independent.
+    const downX = e.clientX;
+
+    // ---- B7: ASK THE INSTRUMENT WHAT THIS PARAMETER ACTUALLY IS ----------
+    //
+    // ~13ms measured, and the drag proceeds either way (readBeforeDrag).
+    //
+    // A RELEASE DURING THE READ IS A CLICK, NOT A DRAG. Watched for while the
+    // read is in flight, because the move/up listeners cannot be registered
+    // until after it — registering them first would let a pointermove land
+    // mid-read and write from exactly the stale value this is correcting.
+    // Without this watch, a press and release inside 13ms would arm a drag
+    // with no gesture left to end it.
+    let released = false;
+    const earlyUp = () => { released = true; };
+    window.addEventListener('pointerup', earlyUp, { once: true });
+    const corrected = await readBeforeDrag(info.key);
+    window.removeEventListener('pointerup', earlyUp);
+    // The session can end while the read is in flight — the cable is one
+    // thing Daniel moves between this app and his JUNO-X rig.
+    if (!isLive()) return;
+
+    // RE-MEASURED AFTER THE READ, because a correction re-renders the detail
+    // pane and the node measured before it is detached — and a detached node
+    // reports zeros from getBoundingClientRect rather than throwing, which
+    // reads as a bar that teleported to the origin. The geometry is the same
+    // either way; what matters is that the box belongs to an element that is
+    // still in the document.
+    const live = corrected
+      ? (el.querySelector(`.param.is-live[data-key="${info.key}"] .param-bar`) || bar)
+      : bar;
+    const rect = live.getBoundingClientRect();
+    if (!rect.width) return;
+
     const valueAt = (clientX) => {
       const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       return Math.round(pct * info.max);
@@ -540,15 +874,23 @@
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
+
+    // THE PRESS ITSELF, from a panel that now agrees with the instrument.
+    // This is the write B7 is about, and the only thing that changed is what
+    // the player could see when they aimed it.
+    move({ clientX: downX });
+    if (released) return;            // it was a click; there is no drag to arm
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-    move(e);
   });
 
   // Switches, choice tabs and segmented selectors all carry their target value.
   el.addEventListener('click', (e) => {
     // Not live yet: any reach for a control offers audition mode.
-    const idle = e.target.closest('.param:not(.is-live) [data-set], .param:not(.is-live) .param-bar');
+    const idle = e.target.closest('.param:not(.is-live) [data-set], '
+      + '.param:not(.is-live) .param-bar, '
+      // The pedal's range handles reach for a session the same way a bar does.
+      + '.param:not(.is-live) .range-handle[data-range-key]');
     if (idle) {
       pendingIntent = intentFrom(e, idle);
       offerAudition();
@@ -826,15 +1168,37 @@
   async function openSaveFlow({ fromNav = false } = {}) {
     const changed = driftNow();
     const slot = holdSlot();
+    // BACK, 29 Nov 2026, with the update row it names — see save-plan.js.
     const target = openEntry();
     // WHICH ROWS, and why, is SevenSavePlan's — injected and unit-tested,
     // because none of it is reachable from a UI scenario without a connected
     // instrument. This half only draws what it is told.
+    // ~~TWO ARGUMENTS WENT WITH THE UPDATE ROW on 28 Nov 2026~~ — and came
+    // back with it on 29 Nov. The note left here that day said deleting
+    // `canUpdate()` would be "a decision about whether an update is ever
+    // offered again, not a loose end of this one", and that is exactly the
+    // decision Daniel then took the other way after testing the dialog on
+    // hardware. The function survived one day with no callers and has one
+    // again; LEAVING IT IN PLACE IS WHAT MADE THE REVERSAL A ONE-LINE CHANGE
+    // RATHER THAN A REBUILD, which is the record worth keeping here.
+    //
+    // `fromDevice` IS THE THIRD INPUT AND IS NEW. The guard has to tell an
+    // edit made on a bank slot from one made on a backup record, and both are
+    // `canUpdate: false` with a live `slot` — see the composition note in
+    // save-plan.js for why `slot` cannot answer it.
+    //
+    // THIS IS THE ONE CORRECT USE OF `lastTouched`. CLAUDE.md's rule is that
+    // it must never decide who owns an INPUT EVENT, because nothing on screen
+    // updates it. "Which of the two things I have selected am I editing" is
+    // the question it is right for, and is the same question the detail panel
+    // asks it.
     const rowsHtml = SevenSavePlan.rowsHtml(SevenSavePlan.saveRows({
       changed,
       slot,
       canUpdate: canUpdate(),
       targetName: (target && target.name) || '',
+      fromNav,
+      fromDevice: !!(deps.lastTouchedDevice && deps.lastTouchedDevice()),
     }));
 
     // OFFLINE IS NOT A FAILURE, BUT IT IS A DIFFERENT SAVE, and it says so
@@ -876,7 +1240,15 @@
       // deliberate press rather than something Escape does by accident —
       // discarding is the move you cannot walk back from, so the quiet ways
       // out (Escape, the corner X, the backdrop) all mean STAY.
-      denyLabel: fromNav ? 'Discard changes and leave' : '',
+      //
+      // `Discard changes`, SHORTENED FROM `Discard changes and leave` on
+      // 28 Nov 2026, with the row sub-heads (Daniel: "It's too much to mull
+      // over"). "and leave" described the NAVIGATION that is already under
+      // way — this button only appears on the navigate-away path, which is
+      // what `fromNav` is — so it was telling the player where the click they
+      // just made was taking them. The condition is unchanged: nothing offers
+      // to discard from the Save button, where there is nowhere to be going.
+      denyLabel: fromNav ? 'Discard changes' : '',
       cancelLabel: fromNav ? 'Stay here' : 'Cancel',
       tone: 'is-save',
     });
@@ -1026,6 +1398,23 @@
     const box = modal.body.querySelector('.sv-copy');
     await modal.action();
     resetHoldLine();
+    // THE APP NO LONGER KNOWS WHAT IS IN THAT SLOT — whichever way this screen
+    // was left. Done, the corner X, Escape, the backdrop, and the cleared-tick
+    // path that leads to Discarding Edits all arrive here, because every one of
+    // them settles the same action(). Each leaves the preset in a state the app
+    // cannot vouch for: the player was sent to overwrite it and only they can
+    // see whether they held the button for three seconds.
+    //
+    // BEFORE THE TICK BOX IS READ, deliberately. This is about the slot on the
+    // instrument; whether a copy is kept on the computer is a different
+    // question with a different answer, and tying the two would mean a player
+    // who declined the copy kept a stale reading as well.
+    //
+    // ONLY A SLOT THE APP CANNOT NAME STOPS IT, and that is holdSlot()
+    // answering null — Send PC off, so the app never knew which preset the
+    // hold would land on. Nothing to forget, and nothing it could honestly
+    // guess: see docs/next-1.5.7.md for that limit written down beside this one.
+    if (slot && deps.forgetSlot) deps.forgetSlot(slot);
     // Only the ANSWER. Whether a copy is then written, and from what, is
     // SevenSavePlan's — this screen's job is to teach the hold and to carry
     // the tick box.
@@ -1188,6 +1577,10 @@
       // sides together when it has better information.
       baseline: { ...(patch.params || {}) },
       baselineSound: patch.soundName || null,
+      // WHICH PANEL PARAMETERS THIS SESSION HAS HEARD FROM. The first reading
+      // of each establishes what the session started from rather than
+      // reporting a change — see the poll, and SevenDrift.absorbPanelRead.
+      panelSeen: {},
     };
     settlingUntil = Date.now() + SETTLE_MS;
     rememberWhereWeWere();
@@ -1201,13 +1594,90 @@
   // TODO this replaces was written before there was a device to talk to; its
   // "No instrument connected" was the only answer available then, and it kept
   // being given after the instrument arrived.
+  // A PRESS ALWAYS PRODUCES SOMETHING (Daniel, 18 Nov 2026).
+  //
+  // REPORTED ON THE INSTRUMENT: clicking ON left it ON, clicking OFF left it
+  // OFF, and nothing else appeared — no prompt, no toast, no refusal. The
+  // chain was reading real values off the Seven at the time (Vol 127, Pedal
+  // Wha-Wha, JCM, Level 91 · Decay 32), so the READ path was fine. A reload
+  // cleared it with no code change, which makes it a STATE bug: the pane got
+  // into something it could not leave, and it will recur.
+  //
+  // THE CAUSE IS NOT ESTABLISHED. What is established is that several paths
+  // below here can return without saying anything, and a control that neither
+  // acts nor says why is the shape this project calls worse than absence. So
+  // every silent exit is now audible, whether or not it was the one.
+  //
+  // NOT BY FLIPPING THE PILL OPTIMISTICALLY. The pill reflects device state
+  // and never forks — that rule is deliberate and documented, and faking the
+  // state would turn "nothing happened" into "it lied about what happened",
+  // which is worse and harder to see.
   function handleStatePill(pill) {
     const key = pill.dataset.switch;
     if (isLive() && key) {
       const current = liveEdit.params[key];
+      // A DROPPED PRESS IS SAID OUT LOUD. sendEdit coalesces while a write is
+      // in flight — correct for a drag, where the last value wins — but a
+      // pill press is a discrete act and silently folding it into
+      // `pendingSend` is indistinguishable from a dead control if that flag
+      // is ever stuck. The flag can only stick if the IPC never settles,
+      // which a `finally` cannot catch.
+      if (sendIsStuck()) {
+        toast('The Seven is still answering the last change — nothing was sent');
+        return;
+      }
       sendEdit(key, current === 1 ? 0 : 1); // raw flip; `invert` is a display rule
       return;
     }
+    // NOT LIVE: REMEMBER THE FLIP, THEN OPEN THE SESSION.
+    //
+    // THIS WAS A GAP IN THE 2026-08-12 FIX, not a new problem. That fix —
+    // "the move itself was lost, so you had to make it twice: once to be
+    // asked, once to mean it" — covered rows, bars and range handles, because
+    // `pendingIntent` is only ever assigned by `intentFrom`, from selectors
+    // that all require a `.param` ancestor. THE PILL IS NOT IN A `.param`: it
+    // lives in `.fx-head` beside the section title, and reaches this function
+    // from its own listener in app.js, bypassing those handlers entirely. So
+    // the session opened, nothing was replayed, and the press was gone.
+    //
+    // AND IT WENT WITHOUT A TRACE. `sendEdit` returns early when not live, so
+    // nothing was written and NO DRIFT WAS RECORDED — which is why the leave
+    // guard stayed silent afterwards and the player had no second signal that
+    // anything had been missed (Daniel, 5 Dec 2026: two pills pressed on a
+    // fresh load, neither registered as an edit; sliders in the same session
+    // were fine, because sliders go through `intentFrom`).
+    //
+    // THE VALUE COMES FROM WHAT IS RENDERED, NOT FROM THE APP'S BELIEF. At
+    // first press there is no session, so `liveEdit.params[key]` does not
+    // exist. The pill shows DEVICE state — the rule that makes the pill safe
+    // at all — so the opposite of what is on screen is exactly what the
+    // player asked for.
+    //
+    // AND IT IS THE RAW VALUE, for the reason the live branch above states in
+    // one line: `invert` is a display rule. `veq_byp` is inverted, 1 meaning
+    // the EQ is OFF, and `renderSection` applies that inversion when it picks
+    // the `off` class. Deriving the flip from the ON/OFF text or from
+    // `aria-pressed` would send the right byte for five sections and the
+    // wrong one for the EQ, so the raw value is carried on the pill
+    // (`data-switch-value`, renderer.js).
+    //
+    // `intentFrom` IS DELIBERATELY NOT REUSED. It opens with
+    // `el.closest('.param')` and is built around a row that carries one key;
+    // widening it to cover a header control would make a narrow function
+    // general for a single caller.
+    //
+    // ONLY "0" AND "1" ARE ACCEPTED, and anything else drops the press rather
+    // than guessing: one lost click is better than one wrong write. Every
+    // section switch in the schema has max 1, so those are the only two values
+    // for which `1 - raw` means anything.
+    //
+    // MATCHED AS STRINGS, NOT THROUGH `Number()`. `Number('')` is 0, so an
+    // empty attribute would have read as a switch that is off and sent a 1 —
+    // a write invented out of a missing value. The test for that case was
+    // written first and caught it.
+    const attr = pill.dataset.switchValue;
+    const raw = attr === '0' ? 0 : (attr === '1' ? 1 : null);
+    pendingIntent = (key && raw !== null) ? { key, value: 1 - raw } : null;
     offerAudition();
   }
 
@@ -1244,6 +1714,7 @@
             params: { ...sentValues },
             baseline: { ...sentValues },
             baselineSound: r.soundName || (deps.getPatch() || {}).soundName || null,
+            panelSeen: {},
           };
           rememberWhereWeWere();
           startPanelPoll();

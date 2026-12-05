@@ -46,6 +46,10 @@ contextBridge.exposeInMainWorld('sevenAPI', {
   // Development only (SEVEN_UI_SIGNAL): lets a UI test wait for a human step —
   // a panel hold, a listening judgement — instead of guessing at a delay.
   devSignal: () => ipcRenderer.invoke('dev:signal'),
+  // Prints a human-step prompt to the runner's stdout immediately. ui.note()
+  // cannot do this: notes are emitted once when the scenario ends, which is
+  // after the wait they describe has already timed out.
+  devPrompt: (text) => ipcRenderer.invoke('dev:prompt', { text }),
   getExpansions: () => {
     try { return readJson('data/expansions.json'); } catch { return null; }
   },
@@ -55,6 +59,59 @@ contextBridge.exposeInMainWorld('sevenAPI', {
   // same family document-wide.
   getPanelSvg: () =>
     readText('assets/seven-panel.svg').replace(/@font-face\s*{[^}]*}\s*/g, ''),
+  // THE SEVEN'S LOGO, traced once as paths (four subpaths, viewBox 0 0 1987
+  // 688, fill="currentColor"). It is the Seven tab in the four-tab nav and it
+  // LIGHTS when chosen, which is why it is paths rather than a webfont: a face
+  // cannot be made to glow along its strokes, and fonts.gstatic.com is blocked
+  // by this app's CSP anyway (index.html's font-src is 'self' data:).
+  //
+  // INLINED, LIKE THE PANEL AND THE INSTRUMENTS, and for the same reason. An
+  // SVG loaded through <img> is its own document and inherits nothing, so
+  // `currentColor` would resolve to nothing and neither the theme nor the lit
+  // state would reach it. One file, both themes, both states.
+  //
+  // ONE DRAWING. Same rule as modal-panel.js cropping the single panel SVG
+  // rather than redrawing it: two drawings of one object drift, and the one
+  // used less is the one that is wrong when you look at it.
+  getLogoSvg: () => readText('assets/seven-logo.svg'),
+  // THE ONE FLAG THE RENDERER NEEDS AT STARTUP, read here because this is the
+  // only seam that runs BEFORE app.js. The harness also hands SEVEN_-prefixed
+  // flags across as window.__SEVEN_ENV, but it does that on did-finish-load —
+  // after the renderer's scripts have run and, measured, after the boot loader
+  // has already decided its timings. A flag that arrives late is not a flag.
+  //
+  // SEVEN_BOOT_STATUS_MS moves the threshold at which the loader starts
+  // saying what it is waiting on. Development only: it exists because the
+  // real threshold is 4000ms and the alternative way to reach that path is to
+  // half-unplug a cable by hand. Absent, it answers null and app.js keeps its
+  // own default — a forgotten flag cannot silently change the shipped timing.
+  bootStatusAfterMs: () => {
+    const raw = Number(process.env.SEVEN_BOOT_STATUS_MS);
+    return Number.isFinite(raw) && raw >= 0 ? raw : null;
+  },
+  // IS A SEVEN ON THE BUS, ANSWERED BEFORE THE FIRST PAINT.
+  //
+  // Read by boot-flag.js, a blocking script in <head> that runs before <body>
+  // is parsed — which is the only moment early enough to decide whether the
+  // boot loader covers the window or never appears at all.
+  //
+  // SYNCHRONOUS ON PURPOSE. Every other call here is `invoke`, which is a
+  // promise, and a promise resolves after the paint this exists to get in
+  // front of. It asks for port NAMES only: nothing is opened, nothing is sent,
+  // and the instrument is not touched.
+  //
+  // It answers "is it worth showing a loader", never "is the instrument
+  // alive" — connect()'s liveness probe is what decides that, and it runs
+  // later as it always did.
+  instrumentAttached: () => {
+    try {
+      return ipcRenderer.sendSync('midi:port-present') === true;
+    } catch {
+      // A false answer costs the loader; a throw would stop the page's first
+      // script and with it the whole app.
+      return false;
+    }
+  },
   // Instrument illustrations, inlined. They must be INLINE for their CSS
   // variables to resolve: an SVG loaded through <img> is a separate document
   // and inherits nothing from the page, so it would render its fallback

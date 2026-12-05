@@ -57,6 +57,29 @@ Treat **all documentation as stale and unverified** — the manual, forum posts,
 web-editor labels, everything. Documentation may suggest what to look for in a
 capture; it may never stand in for one.
 
+### 1b. READ `docs/MANUAL.md` BEFORE INVESTIGATING THE INSTRUMENT'S BEHAVIOUR
+
+The official manual (ENG, July 2021, **FW v1.22**), digested in full. It does
+not outrank the device — see the order of authority below — but it is free to
+read and a hardware session is not.
+
+**It was written because two investigations on 15 Nov 2026 each re-derived a
+fact the manual states plainly**, both with the Seven attached and both
+costing a session: which parameters the FX2 Delay actually has, and what DEPTH
+does in Delay mode (§20.5 answers the second in one sentence — DEPTH varies
+feedback and level together, and the two maxima are the ceilings it varies
+them within).
+
+It is equally useful for what it does NOT say. Ranges, defaults, units, SysEx
+of any kind, and the names of several parameters are simply absent, and the
+file records each absence as **not stated** — which is how you know to go to
+the instrument rather than back to the PDF.
+
+**Authority is unchanged and the manual is third:** the instrument, then
+`schema/seven-1.37.json` (what the device reports about itself), then the
+manual, which is fifteen firmware revisions behind. Where they disagree,
+assume the firmware moved.
+
 ### 2. Protocol facts come from the device: `docs/protocol.md` and `schema/seven-1.37.json`
 
 Both files were derived from **live device interrogation on FW 1.37** — a
@@ -150,6 +173,63 @@ is the instrument's behaviour, not something this app introduced, and it is
 documented in `docs/protocol.md` because someone reading the protocol layer
 needs to know before they write a logger.
 
+### 8. Nothing writable ever goes in the install directory
+
+Everything written at runtime goes through `app.getPath('userData')`. On
+Windows the install directory may be under `Program Files`, which a normal
+user cannot write; on macOS the bundle is replaced wholesale on update. **Two
+failure modes, and the second is the expensive one:** a write that is refused
+(`Access is denied. (os error 5)`), and a write that SUCCEEDS and is then
+deleted by the next auto-update — so the cost returns on **every** update, not
+only first run.
+
+Handed over from JP Patches, 5 Dec 2026 (its CLAUDE.md trap #40). That app
+created its Python venv at `C:\Program Files\JP Patches\resources\jx3p\.venv`;
+first run died for a normal Windows user, who worked it out himself by running
+as administrator once. Fixed in JP 0.9.0 by moving it to userData. Where the
+write had succeeded, every update deleted the venv and the 30-second stall
+before the first Send came back.
+
+**AUDITED 5 Dec 2026 — this repo is clean.** Re-run the audit rather than
+trusting the table: grep every write, `mkdir` and subprocess working directory
+in `src/` and resolve where its path comes from. `__dirname`,
+`process.resourcesPath` and `app.getAppPath()` **are** the install directory.
+Dev tooling under `tools/` or `test/` does not count; it is never packaged.
+
+| what gets written                      | where it goes                          |
+|----------------------------------------|----------------------------------------|
+| library (patches, setlists, backups)   | `userData/Library`                     |
+| telemetry, donations, notes-seen       | `userData`                             |
+| globals-cleanup, demo-cleanup markers  | `userData`                             |
+| slot-check log                         | `userData/slot-checks.log`             |
+| seven-midi's pending-restore marker    | `userData`                             |
+| patch export, instrument report        | a path the user picks in a save dialog  |
+| Capture Window                         | `getPath('desktop')`                   |
+| `SEVEN_SHOT`, `SEVEN_REEL`             | dev-only env paths                     |
+
+**Every `__dirname` in `src/` is a READ** — the schema, the factory defaults,
+the fixture library, `preload.js`, `index.html`. No write, no `mkdir` and no
+subprocess cwd resolves from the install directory, and nothing reads
+`process.cwd()` at all.
+
+**THE SHAPE DIFFERS FROM JP's, and that is why this repo cannot acquire the
+bug by the same route.** There is no Python, no venv and no subprocess here.
+`@julusian/midi` is a native module loaded in-process from `node_modules`,
+which ships read-only inside the bundle and is never written to. The two apps
+are not equivalent on this point — do not reason from one to the other.
+
+**`electron-builder.yml`'s `files:` allowlist is where such a mistake would
+first become visible**, because anything writable in the bundle has to pass
+through it. Listed today: `package.json`, `src/`, `schema/`, `data/`,
+`assets/`, `fixtures/sample-library.json` — all read at runtime, none written.
+
+One thing the audit turned up that the handoff did not ask about: `nsis:
+perMachine: false`, so the Windows installer defaults to a **per-user**
+location rather than `Program Files`. That makes failure mode 1 unlikely by
+default and **not** impossible, because `allowToChangeInstallationDirectory:
+true` lets the user put the app in `Program Files` themselves. Failure mode 2
+applies wherever it installs.
+
 ---
 
 ## Layout
@@ -164,8 +244,30 @@ tools/       capture-hook.js, probe.js, listen.js (passive wfp-redacting recorde
 assets/      seven-panel.svg — panel artwork, inlined into the DOM for id access
 fixtures/    generate.js + sample-library.json — DEMO data only, never evidence
 src/         Electron app: main.js, preload.js (the data-source swap point),
-             index.html, app.js, renderer.js (pure view), defaults.js
+             index.html, app.js, renderer.js (pure view), defaults.js,
+             view-anim.js (the one arrival/departure vocabulary)
 ```
+
+**`src/view-anim.js` IS THE APP'S ONE ANIMATION VOCABULARY** (18 Nov 2026),
+ported from JUNO-Xtra as BEHAVIOUR rather than as files — the two apps'
+markup differs and a copied rule attaches to the wrong thing. Three
+consumers: the four top tabs and the bank tabs (`app.js`), the list moves
+inside the library (`library-view.js`), and every modal (`modal.js`). It also
+absorbed the two separate copies of the `prefers-reduced-motion` expression
+that `app.js` and `library-view.js` each carried.
+
+Two things in it are load-bearing rather than decorative:
+
+- **THE REFLOW READ.** Remove the class, READ LAYOUT, add it back. Without
+  the read the browser never sees a frame without the class, so adding it is
+  not a change and nothing plays — **and the FIRST fade still works**, which
+  is why a test that only checks one transition passes with the bug in.
+  Every test of it does the move twice.
+- **THE MODAL'S LEAVING HALF IS A FIX, not polish.** A modal was reported
+  still standing behind the next one (Daniel, 16 Nov 2026). The leaving root
+  stops taking pointer events in the same statement that starts it leaving,
+  and the removal is guaranteed **by a timer** — `animationend` does not fire
+  when an animation is cancelled, and a modal that fails to leave is the bug.
 
 Two fences on the new code, in the spirit of Rule 2:
 
@@ -291,6 +393,49 @@ do not seed a library either: a new library is EMPTY (see "1.0 shipped demo
 patches"). Dev note: Electron must be ≥ a
 current major — macOS XProtect flags outdated Electron binaries as malware and
 trashes them (this bit us on v31; fixed on v43).
+
+**ON 43.8.13 SINCE 29 Nov 2026**, from 43.2.0 — six patch releases inside the
+same major, security and stability only, no API change. The 43 line reaches
+end of life on **5 Jan 2027**, so the Electron 45 migration is its own job
+after the release and is not this. `package.json` keeps the caret
+(`^43.8.13`); **the stale thing was the LOCKFILE**, which pinned 43.2.0 while
+the caret already permitted the newer patch — so Daniel's desk and a clean
+clone could build against different Electrons, which is how a bug nobody can
+reproduce is born. Those two files are the only Electron pins in the repo;
+nothing in CI or `electron-builder.yml` states a version.
+
+**THE NATIVE MODULE DID NOT NEED REBUILDING, AND THE REASON IS WORTH KNOWING
+BEFORE ANYONE PANICS ABOUT THE NEXT BUMP.** `@julusian/midi` is **N-API**
+(`napi_versions: [7]`, prebuild `node-napi-v7.node`), and N-API is ABI-stable
+across Node and Electron versions by construction. Proven rather than argued:
+the `midi.node` built on 17 Aug against 43.2.0 loaded, constructed and
+enumerated ports under 43.8.13 untouched. That matters because the failure
+mode if it were wrong is silent — the app launches fine and finds no MIDI
+ports, which looks exactly like an unplugged instrument.
+
+**`npm install` LEFT THE BINARY UNDOWNLOADED AND REPORTED SUCCESS.** After
+the bump, `node_modules/electron/` had no `dist/` and no `path.txt` — nothing
+could have launched — while npm exited 0. `node install.js` inside the
+package fetched it. Worth knowing because a clean clone would then fail at
+LAUNCH rather than at install, which sends you looking in the wrong place.
+
+**Verified on hardware the same day**, Seven attached, FW 1.37: the device's
+own ports enumerate (`in [0] Crumar Seven` / `out [0] Crumar Seven`), the
+full UI suite ran **86 passed, 5 failed, 9 skipped**, and `electron-builder`
+completed a universal unsigned build with the module rebuilt per architecture
+and lipo'd by `@electron/universal`. The reel rig — `capturePage`,
+`executeJavaScript`, the window lifecycle, the APIs nothing else uses — shot
+142 frames with 0 skipped.
+
+**NOT ONE OF THOSE 5 FAILURES WAS THE BUMP.** Four were the CoreMIDI `-304`
+client refusal documented below, and this run made roughly 100 app launches
+in half an hour — well past the ~44 that first produced it. Re-run
+individually, `header-baselines` and `transfer-slot-size` PASS, while
+`engine-art-slot` and `pedal-position-probe` SKIP on their own preconditions:
+`-304` had killed them before they could even evaluate those. The fifth is
+`slot-row-measure`, the known red left that way by Daniel's decision. **So
+`-304` is unchanged between 43.2.0 and 43.8.13 — the bump neither caused nor
+cured it.**
 
 Panel-strip artwork is drawn from hardware photos (2026-08-09): translucent
 fluted knobs lit from beneath, glowing with the instrument's **value-encoding**
@@ -446,6 +591,35 @@ Four things it must keep doing:
   and the drawing's white legends then land on the dialog's own
   background, invisible on dark.
 
+**THE GRID LIGHTS BY SLOT, NOT BY COUNT (29 Nov 2026, `a53a162`) — AND IT HAS
+BEEN THROUGH A REAL 32-SLOT RUN SINCE.** `paintBackup` took `saved`, a count,
+and compared it against a slot index in the same expression:
+
+```js
+led.classList.toggle('on', i < saved || i === current)
+```
+
+The two agree only because the runner walks 0..31 in order and never skips, so
+the defect was invisible — and would have stayed invisible until something
+skipped, retried out of order or resumed, at which point it lights the wrong
+boxes **confidently**. Daniel found it on 16 Nov as the reason Bank 1 caching
+was dropped; it is wrong on its own merits either way. `done` is now the SET of
+slot indices the run has reached. **The runner did not change**: the progress
+event already carries `n`, so `app.js` accumulates the set from events it was
+already receiving.
+
+**VERIFIED ON HARDWARE: Daniel ran a full 32-slot backup after `a53a162`
+landed and reported it worked perfectly.** Recorded here because the
+alternative is this sitting on a "still unverified" list for weeks — it was
+listed as unexercised for exactly one report, for no reason other than that
+nobody had said.
+
+**Mutation-proved, and the result is the interesting part:** reading the set
+back as a count leaves all four pre-existing tests GREEN and turns only the
+three new ones red. Every test that existed described a contiguous run from
+slot 0 — the one shape where a count and a set agree — which is how this sat
+in a hardware-verified view for a fortnight.
+
 Each row carries its own id namespace (`bk1-`, `bk2-`, …). Four copies of
 the drawing is four copies of every id, and a duplicate does not fail
 loudly: `url(#cap-grad)` resolves DOCUMENT-WIDE to whichever came first,
@@ -470,6 +644,50 @@ preconditions a plain run cannot satisfy (`donation-ask` needs
 `SEVEN_RESET_DONATIONS`, `offline-state` needs `SEVEN_NO_DEVICE`,
 `transfer-hold-roundtrip` needs `SEVEN_WRITE_BANK` because it writes to
 the instrument).
+
+### THE HARDWARE PASS OF 29 Nov 2026 — what it settled, and what it did not
+
+**WRITTEN DOWN THE SAME DAY ON PURPOSE.** The backup grid sat on an
+"unverified" list for one report after Daniel had already run it, for no
+reason other than that nobody had said — so this is the record, taken at the
+time, rather than something to re-derive later.
+
+**VERIFIED ATTACHED, Daniel's unit, FW 1.37:**
+
+| what | result |
+| ---- | ------ |
+| a full 32-slot backup through the new grid wiring (`a53a162`) | worked |
+| the save flow, from both doors | worked |
+| the Bank 1 two-row case | worked |
+| Send to Seven | worked |
+| light mode, including B3's `--text-dim` | reads right |
+| the carousel at full opacity | no change wanted |
+
+The full UI suite the same day, with the Seven attached, ran **86 passed, 5
+failed, 9 skipped** — and none of the five was a defect: four were the
+CoreMIDI `-304` client refusal over roughly 100 launches (two of them PASS
+when re-run alone and two SKIP on their own preconditions, which `-304` had
+killed them before they could evaluate), and the fifth is `slot-row-measure`,
+the known red left that way by decision.
+
+**STILL UNVERIFIED ON HARDWARE, and this half is the point of writing the
+other half down:**
+
+- **the save chooser's two library-origin guard cases** — `Overwrite
+  “<name>”` reached from the leave guard on a patch of your own, and the
+  backup-record case. Both are new on 29 Nov and both skip without an
+  instrument; the bank-slot case IS covered, and it is the one guard case
+  whose rows did not move, so the suite's green says less here than it looks.
+- **`switch-patch-guard`'s three inverted assertions** — the sub's exact
+  text, its rendered height, and the real dialog carrying `is-save`. Green
+  against the same `rowsHtml` in `save-flow`, so probably right; not proven.
+- **the narrow pane at ~520px** — item 18's fix and the chevron collapse are
+  measured in a rendered window, which is not the same as somebody dragging
+  the divider.
+- **`boot-loader.js` and `boot-status-late.js` CABLE OUT** — the half the
+  gating of `57c9e63` was written for. The attached half is proven and the
+  cable-out half is not, which is the wrong way round for a change about the
+  cable being out.
 
 **BANK 1 IS BACKED UP LIKE ANY OTHER, and should stay that way.** It comes
 up because the bank is locked, and the lock is on WRITING: the Seven
@@ -1053,7 +1271,7 @@ no `[ui-test]` line and the runner could only say the app had not reported.
 **It is not the scenarios and not any one branch.** Three runs the same
 afternoon hit three different sets: `hold-fake-button` + `switch-patch-guard`,
 then `backup-grid` + `engine-art-slot` + `modal-buttons`, then `backup-grid` +
-`engine-art-slot` + `panel-cc-follow`. Several of those have not been touched
+`engine-art-slot` + `hands-on-panel-cc-follow`. Several of those have not been touched
 in months. Every one of them PASSES when run on its own, immediately
 afterwards, with the instrument attached — checked for `backup-grid` and
 `engine-art-slot`.
@@ -1076,6 +1294,108 @@ So a full-suite red of two or three scenarios with "the app died before
 reporting" is worth re-running the named scenarios individually before
 believing it. If it becomes routine, the thing to capture is whether a pause
 between launches clears it and what `MIDIClientCreate` actually returned.
+
+## A -f PATTERN KILLS WHATEVER SHARES THE STRING (2026-11-18)
+
+`test/ui/run.js` refused to start while the editor held the instrument and
+told the reader how to free it:
+
+```
+Quit it first (or run: pkill -f "crumar-seven-editor"), then run this again.
+```
+
+**That line kills a Claude Code session working in this repo.** `pkill -f`
+matches the whole COMMAND LINE, and a session's command line carries the repo
+name inside a permission rule (`Read(//Users/…/crumar-seven-editor/…)`). It
+was in the runner's own output, so the obvious thing to do with it was to run
+it.
+
+**The irony is that `test/ui/app-running.js` already knew better.** That module
+exists because the old detector scanned `ps -Ao command` for the repo name and
+matched shells that merely mentioned it — so it was rewritten to match the
+EXECUTABLE path from `ps -Ao comm=`, which a process cannot spell however it
+likes. The careful detection then printed a loose pattern for the reader to
+run: the looseness was removed from the code and handed to the human.
+
+**IT NAMES THE PROCESS IT FOUND.** The runner had to detect the app to print
+the message at all, so `appRunningPids()` returns the pids and the refusal
+says `kill <pid>`. A pid matches one process. A pattern matches whatever
+happens to share the string, and what shares it changes over time — nobody
+adding a permission rule to a session was thinking about this message.
+
+**AND THE TWO BROAD PATTERNS ARE GONE TOO** (Daniel's call, same day).
+`.claude/settings.json` allowed `Bash(pkill -f MacOS/Electron)` and the
+permission-habits example below ran `pkill -f Electron`. Neither was built from
+the repo name, so neither was the bug above — but both matched **every Electron
+app running from a dev checkout**, which on this machine is the JUNO-Xtra,
+JP Patches and Hammond M-solo editors as well as this one. Freeing one MIDI
+port took down three other projects mid-work.
+
+**THERE IS NO NARROWER PATTERN, AND THAT IS THE FINDING.** The app's main
+process is `<repo>/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron`.
+Every segment of that except the repo directory is shared by every Electron dev
+checkout — and the repo directory is the one thing a pattern must not match,
+because that is the bug above. So the pattern cannot be narrowed; it has to be
+replaced by logic that finds a pid.
+
+`scripts/quit-editor.sh` does that, and the rule is its name:
+`Bash(./scripts/quit-editor.sh)`. Same trade `dev-offline.sh` already makes —
+one script, one rule. It resolves the repo from its own location so another
+checkout can never match, mirrors app-running.js's two conditions (under this
+repo, and ending in `/Contents/MacOS/Electron` so helpers are excluded), takes
+`--list` to report without changing anything, and says that it cannot tell
+whether a sibling session is mid-run rather than implying it checked.
+
+**SIGTERM, AND NEVER `kill -9`.** This app writes to the instrument and to the
+library. A transfer walk interrupted between the recall and the store leaves a
+preset half-written on hardware that no local cleanup can undo, so the script
+waits five seconds and then asks a human to look rather than reaching for a
+bigger hammer.
+
+## A MEASUREMENT THAT IS WRONG FOR ONE OF THE TWO THINGS IT COMPARES (2026-11-18)
+
+Third member of the family above, and the one that hid the longest.
+
+`one-header-line.js` asserted that the two column titles sit on the same
+baseline as the word tabs. It was green for weeks. Daniel could see they
+were below the row, and he was right by **4.6px**.
+
+**The formula centred the line box in the element's RECT:**
+
+```js
+r.top + (r.height - lineHeight) / 2 + (L - (A + D)) / 2 + A
+```
+
+which is only correct when the padding is **symmetric**. `.top-tab` carries
+`padding: 0 0 7px` and a 2px bottom border — all of it BELOW the text — so
+the term added 4.5px that is not there and reported every tab's baseline
+4.5px low. `.col-title` has no padding, so ITS number was right. **Comparing
+the two made a 4.7px gap read as 0.2.**
+
+**NEITHER SIDE WAS OBVIOUSLY WRONG, which is what makes this worth its own
+heading.** A fixture that cannot express the thing under test (above) is
+visible once you ask what the fake would have to DO. A test that asserts the
+buggy behaviour (below) is visible once you ask which of two things it pins.
+This one looks correct in every way at the call site: real elements, real
+font metrics, a plausible formula, a number that agreed with a comment.
+
+**IT TOOK A SECOND SET OF MEASUREMENTS DOWN THE SAME WIRE.** The defect was
+found by measuring all FIVE baselines on that row rather than one tab against
+one title: the three tabs came out 4.5px below the logo's strut, which is the
+element the flex row is actually baseline-aligned against, and a 4.5px gap
+between things the browser is aligning is not a layout fault — it is an
+arithmetic one.
+
+**AND IT HAD ALREADY CORRUPTED A DECISION.** `#detail`'s `padding-top` was
+swept with this formula to land the titles on the tabs' line, and RE-SWEPT
+with it after `.top-tab`'s invalid font shorthand was fixed — "the number did
+NOT have to change" was measured twice by the same broken instrument. It was
+33.5px; it is 28.9px.
+
+The transferable part: **when a comparison depends on a derived quantity,
+derive it for BOTH sides from first principles at least once.** The formula
+was right for the element it was written against and wrong for the one it was
+later pointed at, and nothing in a green run can tell you which.
 
 ## A FIXTURE THAT CANNOT EXPRESS THE THING UNDER TEST (2026-08-23)
 
@@ -1140,6 +1460,56 @@ RECORDED FACT MUST NOT STAND IN FOR CURRENT STATE**, and **AN UNDETECTABLE RISK
 IS NOT A DEMONSTRATED ONE**. All four are a confident statement nobody checked.
 This one is the reminder that this file is a source like any other, and gets
 checked like any other.
+
+### HOW TO RETIRE AN ENTRY: STRIKE THE CLAIM, KEEP THE MEASUREMENT (2026-11-16)
+
+The convention this file had been using without stating, made explicit after
+the audit of 16 Nov found five headings reading as open when the work was done.
+
+**Strike the claim through, name the commit that settled it, and keep the
+evidence under it.** Do not delete the entry.
+
+- **A deleted entry cannot be told from one that was never written.** The next
+  reader meets silence and has no way to know whether a thing was fixed,
+  decided against, or simply forgotten — which is how a closed question gets
+  re-opened and a session spent re-deriving an answer that already existed.
+- **The measurement usually outlives the claim**, and is the part worth
+  keeping. `.top-tab`'s entry is the example: the claim ("NOT fixed —
+  Daniel's call") was a day stale, but the measurement under it — the parsed
+  rule carrying no `font-size` at all, the tabs computing to 400 13.333px —
+  is why anyone believes the diagnosis at all.
+- **SAY WHEN THE ANSWER CONTRADICTED THE ENTRY'S OWN PREDICTION.** That entry
+  said two things "must be re-derived when it is fixed" and implied they would
+  move. Re-derived, the baseline moved **0.2px** — because the nav row is
+  baseline-aligned to the LOGO, whose height is a fixed 28.2px drawing rather
+  than type, so the word tabs were always aligning to it and not the reverse.
+  An entry retired without that would leave the wrong model of the layout
+  standing while looking tidy.
+- **A struck entry is how a later audit tells a fixed thing from a forgotten
+  one.** That is the whole point: the record of the decision is the deliverable,
+  not the tidiness of the file.
+
+### A DELETE COMMIT IS NOT THE STATE OF THE BRANCH (2026-12-05)
+
+**When an audit is about to say a thing is GONE, grep the source before
+reporting it.** The 1.5.7 release-note audit reported "there is no longer any
+way to overwrite an existing library patch", citing `37a707a` — which did
+delete the `Update “X”` row, and recorded the loss in its own message. But
+`0722fa2`, three commits later, BROUGHT IT BACK as `Overwrite “<name>”`:
+`updateRow()` in `src/save-plan.js`, pushed from both doors, and tested on the
+instrument by Daniel on 4 Dec. The claim was true for a few hours of branch
+history and false in the shipped code. One grep would have caught it.
+
+An audit that walks commits in isolation reports **the state of a moment, not
+the state of the branch** — and 183 commits is long enough for a thing to be
+removed, reconsidered and restored with neither commit mentioning the other.
+`git log` establishes what happened; only the code establishes what is true
+now. It bites hardest on a claimed REMOVAL, because that is the one line in a
+release note that sends a reader hunting for a feature that is still there.
+
+Same shape as the audit of 20 Nov, which found eight list entries describing
+work that had since landed. There the stale record was a document; here it was
+a commit. Neither is current state.
 
 ## THE APP MEASURES ITSELF, SO DEVELOPMENT MUST NOT COUNT (2026-08-25)
 
@@ -1234,6 +1604,73 @@ The instances, in order of what they cost:
 When writing a test, say which of two things it pins: **behaviour somebody
 decided on**, or **behaviour that happens to be there now**. The second kind
 needs a reason in the comment or it should not be written.
+
+## A TEST THE CODE CANNOT FAIL IS A RECORD, NOT A TEST (2026-11-18)
+
+Daniel's rule, and it will recur, because this project answers questions by
+asking the instrument and the answers arrive wearing a scenario's clothes.
+
+**A scenario that establishes a fact about the INSTRUMENT goes behind a probe
+flag. A scenario that asserts what THIS APP does stays in the regression
+pass.**
+
+The test is one question: *could any change to this repo make it fail?* If the
+answer is no, it is a record. It will pass forever, it cannot catch anything,
+and in this project it is not free — it costs a person standing at the panel
+on every device pass, which is the scarcest thing the suite spends.
+
+**The two that produced the rule**, both gated behind `SEVEN_PEDAL_PROBE=1`:
+
+- `pedal-position-probe.js` established that the destination parameter is
+  **not modulated** — `veq_vol` read 127 with the pedal up and 127 held down —
+  so the pedal's effect cannot be read back at all.
+- `pedal-cc-scaling.js` established that **CC 11 carries the raw position** and
+  ignores `exp_mn`/`exp_mx`, proven with the range narrowed to 40/80 so that
+  raw and scaled could not produce the same numbers.
+
+Both are facts about FW 1.37. No edit to this app can make either false, and
+between them they cost two more hands-on steps per pass — the device pass went
+from four to six in a single afternoon, which is how the rule got written.
+
+**`hands-on-pedal-live-mark.js` STAYED IN, and the contrast is the whole distinction.**
+It asserts what the app does with that CC: the mark appears only once the pedal
+has spoken, it lands where the last message said, it takes no press, and the
+sweep costs one render. It caught a real bug within an hour of being written —
+the mark could never be *born*, because the render that draws it was suppressed
+for every message including the first.
+
+**THE ANSWER IS THE DELIVERABLE, NOT THE SCENARIO.** A probe that is gated and
+forgotten has lost nothing only if its finding is written down somewhere a
+reader will meet it — `docs/DEVICE.md` here, with the command to re-run it. The
+scenario then exists for the one event that makes the question live again: a
+firmware update. Gate it, record the answer, and say how to re-run.
+
+**THE TELL, when the header does not say "INVESTIGATION":** `ui.check(true, …)`.
+An assertion that cannot fail is a note with a tick on it, and it inflates the
+green count. Two in the suite as of this date, both deliberate reports rather
+than mistakes, and **neither is moved — Daniel asked for them reported, not
+changed**:
+
+- `save-slot-spacing.js:123` records which of the picture and the text rows is
+  taller. Either answer passes.
+- `amp-switch-read.js:139` records whether the pill followed the instrument.
+  Either answer passes.
+
+Two others are legitimate: `notes-strip.js:75` sits after a guard that returns
+on failure, so the tick means "we got here", and `hands-on-signal-hook.js:24` is the
+harness self-test, where reaching the line IS the result.
+
+**ONE CANDIDATE WAS FOUND AND LEFT IN PLACE, with the argument both ways,
+because the answer is genuinely not clear.** `param-read-cost.js` times one
+parameter read over the wire and asserts `med < 100ms` and `med < all/4`.
+Those are mostly properties of the instrument and the USB bridge — but a change
+to the read path *could* breach them, so the code can fail it, which puts it
+the right side of the line by a narrow margin. It also needs no hand, so it
+costs seconds rather than a person. Recorded here so the next reader does not
+have to re-derive the argument. The three other scenarios whose headers call
+themselves investigations — `amp-switch-read.js`, `fx2-delay-map.js` and
+`fx2-delay-display.js` — all compare the app against the device, so the app can
+fail all three, and all three stay.
 
 ## Two coordinate conventions, one seam apart (2026-08-20)
 
@@ -1381,10 +1818,12 @@ Two related reflexes, same cause:
   unsaved-free.** They may be committed already, by somebody else. The
   tell on 2026-11-13 was a clean `git status` with the edits plainly on
   disk, which reads as "nothing changed" and means the opposite.
-- **Before `pkill`-ing the app or running `npm run test:ui`** — which
+- **Before stopping the app or running `npm run test:ui`** — which
   refuses while the editor holds the instrument — check for a live sibling
   session first (the desktop app can list them). That editor may be
-  somebody's hardware session mid-run. The grid's scenario was run in an
+  somebody's hardware session mid-run. **Stop it by pid, never by `pkill -f`
+  on a pattern:** the runner's refusal prints `kill <pid>` for the process it
+  actually found. See "A -f PATTERN KILLS WHATEVER SHARES THE STRING" below. The grid's scenario was run in an
   isolated second instance instead (`SEVEN_NO_DEVICE=1` plus a scratch
   `SEVEN_LIBRARY_DIR`), which needed nothing killed.
 
@@ -1604,6 +2043,45 @@ STILL there after the final reply, and a suite that passed without it would
 have let a half-read patch be saved under a name. It was written with a test
 beside it, which is why it fails rather than passes quietly.
 
+**1.5.7 (2026-12-05): 10 mutations, 7 caught, 3 MISSED — and the three misses
+are one hole.** Aimed where the branch's 183 commits landed, and deliberately
+NOT a re-run of the sweeps the commits already carry (the grid's own 7, the
+new-install flag's 6, the narrow pane's 2, the save doors' 3). Those passed
+once; this went at the seams they left.
+
+| mutation | result |
+|---|---|
+| the nav door's `return rows` after `updateRow()` removed | 2 fail |
+| Save patch's overwrite row loses its `changed` gate | 1 fail |
+| the pill's raw guard becomes `Number(attr)` | 1 fail |
+| `first` rides along on `decide()`'s opted-out return | 1 fail |
+| `recordPing`'s `first === true` loosened to `first` | 1 fail |
+| `.car-step` keeps `max-width: 100%` and gains `min-width: 20px` | npm test **GREEN**, scenario 3 RED |
+| boot-loader's `if (attached)` forced true | cable-out RED, npm test blind |
+| the retract decided by `ev.ok` | **GREEN — MISS** |
+| the feed never adds the slot to `backupReached` | **GREEN — MISS** |
+| the cap lights `ev.n` instead of `ev.n - 1` | **GREEN — MISS** |
+
+**ALL THREE MISSES ARE `app.js`'s BACKUP-PROGRESS WIRING, and nothing covers
+it behaviourally.** The pieces each side of it are covered well, which is why
+the gap is invisible: `modal-panel.test.js` drives `paintBackup` as a pure
+function with a set handed to it, `source-wiring.test.js` pins the STRING
+`done: backupReached` at three call sites, and `backup-grid.js` builds and
+paints its own grid rather than the app's. So which slot the app puts in the
+set, whether it accumulates at all, and which one it takes back out are
+answered by no assertion anywhere. `ev.ok` surviving is the sharpest of the
+three: the comment beside that line says "`ev.ok` CANNOT STAND IN FOR THIS",
+names the cancel-versus-timeout case that distinguishes them, and no test
+makes it so — a documented distinction with nothing holding it.
+
+**AND THE CSS MISS IS A LESSON ABOUT THE GUARD, NOT ABOUT THE RULE.**
+`css-hazards.test.js` asserts that `max-width: 100%` is PRESENT in
+`.car-step`'s body — so a `min-width: 20px` added beside it leaves every
+assertion green while putting the 20px floor straight back. A text match
+cannot see a declaration it was not told about. Only
+`save-patch-survives-narrow` at 520px caught it, with the same three red lines
+the original fix recorded, which is the scenario earning its place.
+
 Some habits that this project earned the hard way:
 
 - **Measure, don't eyeball.** "It lines up" is worth nothing; "626 = 626" is
@@ -1645,12 +2123,40 @@ already verified, so this is app work, not reverse-engineering:
    Verified on hardware 2026-08-11: `rho_atk` 64 → 32 echoed, 41 live rows,
    0 after disconnect.
 3. ~~**Task 10 — Sound selection UI**~~ **DONE.** The instrument picture is a
-   carousel: turn it, and the sound engine's heading follows the centre —
-   muted while it is only a candidate, solid once the instrument holds it.
-   Choosing sends `0x46` and drops straight into playing it. It NEVER
-   rewrites a file; five of Daniel's backup records were silently renamed by
-   what he thought was auditioning (2026-08-12), and a file is edited by
-   asking to edit it.
+   DEPTH STACK since 18 Nov 2026 — it was a side-peek wheel until then, and
+   the difference matters to anyone reading older entries in this file.
+
+   **The shape:** the current sound front and centre, the next two behind it
+   offset up and to the right, scaled down and dimmed. Bare at rest (the two
+   behind at opacity 0, chevrons at 22%); the stack opens on hover. The
+   chevrons are the only way to turn it. Clicking the FRONT CARD loads it,
+   with a filled green LOAD chip as the affordance — on the card, so nothing
+   below it moves. A caption appears only while the front card differs from
+   the loaded sound: `Combo Piano · 15 of 24`.
+
+   **Choosing sends `0x46` and drops straight into playing it.** Unchanged
+   from the wheel, and so is the rest: it NEVER rewrites a file; five of
+   Daniel's backup records were silently renamed by what he thought was
+   auditioning (2026-08-12), and a file is edited by asking to edit it.
+
+   **OFFLINE IT IS A BROWSER, NOT A CONTROL.** The wheel refused to render
+   without a connection, because `soundList` falls back to the schema's 24 —
+   this build's list, not the player's instrument. It renders now, because
+   Daniel demonstrates the app without a Seven to hand, and the two
+   objections are answered rather than overruled: turning works and picking
+   does not (no chip, no selection state, no heading renaming itself), and
+   every card wears the unverified fade the stale bank rows use.
+
+   **WHAT THE CHANGE DELETED**, all of it machinery for peeks drawn OUTSIDE
+   `.engine-stage`: the `--peek` spread and its two media queries, the
+   clearance ceiling swept per window width, the document-level `pointermove`
+   test that decided whether the wheel was open — **which is where the modal
+   click-through came from** — five scenarios and one unit test. The
+   measurements are kept beside the deletions in `src/index.html`; they were
+   never wrong, their subject is gone. The entries further down this file
+   about peeks, the 1031/1088 thresholds and `carousel-peeks.js` are history
+   now, and are left in place as the record of how those numbers were
+   derived.
 4. ~~**Task 9 — Transfer**~~ **DONE.** Walks a setlist's slots, pre-selecting
    the bank so a three-second hold cannot land in the wrong one, and
    auto-advancing: a store announces nothing of its own, but the recall burst
@@ -1717,9 +2223,291 @@ branches that have already broken — the slot read and the connect path. They
 are narrower than the linter and catch one thing it cannot: that a specific
 consumer still exists.
 
+### Working without prompts (2026-11-15)
+
+Daniel was clicking "Once" / "Always" constantly in this project and almost
+never in his JUNO-X one. The cause was not the permission rules and it was not
+the permission mode. **It was the shape of the commands this project's work
+produces**, and most of it is ours to fix.
+
+MEASURED, in `~/.claude/settings.local.json`: 1,944 allow entries, of which
+**87% are exact one-off strings with no wildcard** — 291 of them over 120
+characters, 378 naming a specific absolute path. Each one was captured by an
+"Always" click on a command that can never occur again. Meanwhile the JUNO-X
+project has **zero** entries and far fewer prompts, because that work is
+mostly file edits, which `acceptEdits` mode never asks about.
+
+**A compound command cannot match any rule.** This is the whole finding.
+
+```
+cd ~/crumar-seven-editor && S=/tmp/x && cat > "$S/p.js" <<'EOF' … EOF
+./scripts/quit-editor.sh; SEVEN_NO_DEVICE=1 … npm start > "$S/l.log" 2>&1; python3 - <<'PY' … PY
+```
+
+Nothing in a permission file can ever match that, so adding rules does not
+help. Six habits, which between them remove most of the asking:
+
+> The first segment of that line read `pkill -f Electron` when this was
+> written, and it had a **second** problem that took until 18 Nov 2026 to
+> notice: it matches every Electron app running from a dev checkout, so it
+> took down the JUNO-Xtra, JP Patches and Hammond M-solo editors along with
+> this one. `./scripts/quit-editor.sh` is in its place — see
+> "A -f PATTERN KILLS WHATEVER SHARES THE STRING" above.
+
+- **Write scratch scripts with the Write tool**, never `cat > file <<'EOF'`.
+- **Read logs and source with the Read tool**, never `sed -n '10,40p'`.
+- **Run scripts by path** — `node /path/to/probe.js` — never `node -e '…'` or
+  `python3 - <<'PY'`.
+- **One command per call, with absolute paths.** No `cd X && …` chains; a
+  single simple command is the only thing a rule can match.
+- **Launch the app with `./scripts/dev-offline.sh`**, not an env-var prefix.
+  `SEVEN_NO_DEVICE=1 npm start` can never match a rule for `npm start`.
+- **Never `rm -rf "$VAR"`.** That trips Claude Code's own dangerous-delete
+  check, which fires BEFORE permissions are consulted — no rule can silence
+  it. Use a literal path, or `mktemp -d`, which returns a directory that is
+  new by construction and needs nothing deleted.
+
+**Two different things get called "a prompt" and only one is fixable with a
+rule.** A permission prompt ("Once / Always") is fixable. A Claude Code safety
+refusal — the dangerous-`rm` check is the one this project keeps hitting — is
+not, at any permission level. When reporting that something was refused, say
+which of the two it was.
+
+The five rules that cover what is genuinely left, after the habits above:
+`Bash(npm test)`, `Bash(npm run lint)`, `Bash(npm run test:ui *)`,
+`Bash(./scripts/quit-editor.sh)`, `Bash(./scripts/dev-offline.sh *)`.
+
+**Deliberately NOT rules: `node`, `python3`, `npx`, or any shell.** A wildcard
+on an interpreter is a blank cheque for arbitrary code. If a script is worth
+running often, give it a name in `scripts/` and allow that name.
+
+#### THIS REPO CARRIES ITS OWN PERMISSION RULES (2026-11-16)
+
+`.claude/settings.json`, committed. Twenty-two entries: the test runners, the
+read-only git subcommands, `grep`/`rg`/`ls`/`wc`/`ps`, `npm start` and
+`./scripts/quit-editor.sh`, which frees the instrument. Nothing that writes to
+the instrument or the library, no interpreter, no push, **and no process
+matcher** — the rule was `Bash(pkill -f MacOS/Electron)` until 18 Nov 2026 and
+matched every Electron app on the machine running from a dev checkout. It is in the repo rather than in somebody's
+user settings so it applies to every session here and survives a clean-up.
+
+**A COMMAND GETS A RULE ONLY IF IT IS BARE AND WILL RECUR.** Not a path, not a
+redirect, not a pipe, not an `&&` chain — those can never match any rule, so
+an entry for one is a line that does nothing. That is not a theory: the
+user-level file holds **1,944 entries, 87% of them exact one-off strings**, 291
+over 120 characters and 378 naming an absolute path. Every one was captured by
+an "Always" click on a command that can never occur again.
+
+**SO THE HABIT IS THE LARGER HALF, AND IT IS CLAUDE'S TO KEEP.** The shell
+already starts in this repo: `cd ~/crumar-seven-editor && npm test` turns a
+rule-matchable command into a compound one that nothing can ever allow, and so
+does `npm test 2>&1 | tail -8`. Run it bare and read the output — the harness
+persists a long one to a file and gives you the path. Measured 2026-11-16:
+**1 of the last 120 calls matched a rule**, and the cause was almost entirely
+self-inflicted prefixes and pipes.
+
+**WHAT DANIEL SHOULD DO INSTEAD OF CLICKING "ALWAYS": say so.** Tell Claude
+the prompts are piling up. The fix is to rewrite the command bare and then give
+THAT a rule — which costs one approval and holds forever, against an "Always"
+click that buys one unrepeatable string and leaves the next one asking.
+
+Session permission MODE is the other lever and it is a different thing: Auto
+decides per call instead of asking. It is the user's to set, and bypass mode
+is off for this account by policy.
+
+### A REPORTED WORKING STATE OUTRANKS A MEASURED IMPROVEMENT (2026-11-15)
+
+**THE WHEEL THIS IS ABOUT NO LONGER EXISTS** — it was replaced by a depth
+stack on 18 Nov 2026 (see Task 10 above). The entry stays because the lesson
+is about how the work went, not about peeks, and because the "little overlap"
+it ends with is precisely what the stack was chosen to remove: a picture that
+draws outside its own cell.
+
+Daniel, after a day of carousel work: **"It used to work great except for a
+little overlap."** That sentence was worth more than every measurement taken
+after it, and it took five commits to hear.
+
+What happened, in one line each:
+
+```
+76b2b6b  the working state: wheel 128px, overflow visible, both peeks drawn,
+         hero centre 710 at rest AND awake. One flaw — while TURNING, the
+         right peek runs 55px past the column, over the parameter rows.
+fc940cd  Daniel's grid layout, plus two sizing decisions nobody asked for:
+         the picture grew into a fixed 187x118 box (+46%) and the box clipped.
+         The clip was aimed at the overlap. It hid the peeks, and the peeks
+         ARE the control, so the wheel stopped turning.
+87499c5  un-clip at rest to make it turn again        <- fixing fc940cd
+23e072f  centre the wheel so the right peek fits      <- fixing fc940cd
+5103955  un-centre: it jumped 93.5px and ate clicks   <- fixing 23e072f
+d91980b  shrink the hero so the peeks fit a 187 box   <- fixing fc940cd
+```
+
+**One of five addressed anything Daniel had reported.** The other four were
+repairs to the repair. The revert restored `76b2b6b`'s geometry exactly —
+rest x646..774 w128 centre 710, awake 638.3..781.7, peeks at 570.5..665.2 and
+754.8..849.5 — and the original flaw with it, which he has now priced against
+shrinking the resting artwork by a quarter and kept.
+
+**THE TELL, and it is the transferable part:** each fix was aimed at a symptom
+the previous one introduced. When the thing you are fixing did not exist
+yesterday, you are not fixing the bug — you are paying for the last fix. Stop
+and ask what the last known-good state was.
+
+Three habits that follow:
+
+- **A user's "it used to work" is data, not nostalgia.** Find the commit and
+  RUN it before theorising. A throwaway worktree with `node_modules`
+  symlinked takes two minutes and settles what the commit messages cannot:
+  here it produced the exact numbers above, including the fact that the
+  picture was 128px and not 187.
+- **Don't stack techniques blind.** Clipping, centring and scaling were each
+  defensible. Applied one on top of another without looking in between, they
+  produced three bugs that none of them had alone.
+- **A test written around a fix dies with the fix.** `carousel-peeks.js` was
+  rewritten three times in a day because each version asserted the geometry of
+  whichever attempt was current. What survived is only what holds in the
+  working state: the hero's centre does not move, both peeks are REACHABLE,
+  and a click on Save patch reaches Save patch.
+
+One of those three had to be strengthened before it meant anything: "both
+peeks are drawn" passed with the clip reinstated, because
+`getBoundingClientRect` reports the laid-out box whether or not a pixel is
+painted and `opacity` belongs to the element rather than to what survives an
+ancestor's `overflow`. Asking whether a press at the peek's centre lands on
+the peek fails, correctly, on both.
+
+**`carousel-peeks.js` WAS DELETED WITH THE WHEEL on 18 Nov 2026**, along with
+`carousel-narrow`, `carousel-no-peek`, `carousel-ceiling` and
+`modal-blocks-carousel`. **Its sharpest idea survived and was generalised:**
+`carousel-stack.js` asks `document.elementFromPoint` what answers at the
+centre of EVERY interactive control in the pane, rather than at Save patch
+alone. That is the press test above, pointed at everything instead of at the
+one control the clearance ceiling was swept against.
+
 ### Smaller things still open
 
 Kept here because they otherwise live only in a chat that ends.
+
+**THIS IS THE SECOND PUNCH LIST, AND THE OTHER ONE IS `docs/next-1.5.7.md`.**
+It lived at `out/next-1.5.7.md` — inside the gitignored build scratch, so
+never committed and never pushed — until 18 Nov 2026.
+Read both. Neither referenced the other until 16 Nov 2026, and that is the
+root cause of the audit taken that day: `docs/next-1.5.7.md` had five headings
+reading as open when the work was done, and this list held at least one item
+— the search count — that was **logged FOR 1.5.7 and does not appear in the
+1.5.7 file at all**. Two lists means the one nobody is reading is the one
+that rots.
+
+**WHICH LIST A THING BELONGS ON.** This one is for standing facts about the
+repo that outlive a release: a hazard, a known gap, a thing that will bite
+somebody again. `docs/next-1.5.7.md` is for the work of ONE release and dies
+with it. An item that is "fix this before shipping" goes there; an item that
+is "this has always been true and will be after the release" stays here. An
+item that is both — the search count is — goes on the release list **and
+keeps a line here saying so**.
+
+**AND A FIXED ITEM GETS STRUCK, NOT DELETED**, with the commit that fixed it.
+The `.top-tab` entry below sat here saying "NOT fixed" for a day after
+`022e615` fixed it, which is this file being the thing CLAUDE.md warns about
+in "A RULE IN THIS FILE IS NOT A RECORD THAT IT WAS DONE".
+
+- ~~**THE SEARCH COUNT NEVER REFRESHES WHILE YOU TYPE**~~ — on any tab. Logged for
+  1.5.7 (Daniel, 2026-11-15); deliberately NOT fixed in the four-tab branch,
+  which is visual-only, because the fix is in the shared search paint path.
+
+  **CLOSED 28 Nov 2026 BY DELETION, NOT BY A FIX, and the entry was wrong about
+  the branch from the day it was written.** `974d949` removed the `counts:`
+  handler and `d497105` removed the bar's own "3 of 12" — and `d497105` landed
+  **15 Nov at 13:31, the same day this item was filed**, saying "THE COUNT IS
+  GONE, '9 patches' and the '3 of 12' both". So "deliberately NOT fixed in the
+  four-tab branch, which is visual-only" was false as typed: that branch had
+  just deleted the feature. **The bug is still real on `main`** — the element
+  is at `index.html:3013` and the handler at `app.js:2788` — and there is
+  nothing on `four-tab-nav-wip` to refresh. `countLabel()` does not exist at
+  all any more, and the argument-evaluation staleness it named is structurally
+  impossible now (`renderList` sets the hits, `renderBody` builds the list
+  before the bar). Full measurements, the dead plumbing left behind, and why
+  restoring the count is a product decision rather than a fix:
+  `docs/next-1.5.7.md` §9a.
+
+  **THE TRANSFERABLE PART IS NOT ABOUT COUNTS.** This is the two-list hazard
+  biting from a third direction. The 16 Nov audit was built to catch an item
+  that was done and still read as open; this one read as open, as DEFERRED,
+  and as deferred *for a stated reason that was already untrue* — and the
+  reason was about a branch, which is the one kind of claim a reader cannot
+  check by looking at the item. **When an item is deferred because of where
+  the work lives, name the commit or the file that makes that true**, or the
+  deferral outlives its own premise and nobody can tell.
+
+  **ALSO ON THE RELEASE LIST NOW — `docs/next-1.5.7.md` item 9a** (16 Nov
+  2026). It was logged FOR 1.5.7 and lived only here for a day, which is the
+  single clearest thing the audit of 16 Nov went looking for. The full
+  reasoning stays below; the release list carries the work.
+
+  The count ("3 of 12") is drawn into `.lib-bar` by `renderBody`, and it only
+  appears WHILE a search is narrowing something — that was the point of it
+  (2f727c5). But typing does not call `render()`: the input handler repaints
+  `.lib-list` alone, on purpose, because a full render replaces the field being
+  typed in and takes the caret with it. The bar is never touched, so the one
+  number whose whole job is to answer "how much did that hide?" is stale from
+  the keystroke before, or absent.
+
+  It is also why `countLabel()` reads a render behind: it is evaluated as an
+  ARGUMENT to `renderBody`, so it reports the hits the PREVIOUS render left on
+  `state`. Both halves want fixing together, and the fix has to keep the caret.
+
+- ~~**`.top-tab`'s font shorthand is invalid**~~ **FIXED the same day it was
+  found — `022e615`, 2026-11-15.** This entry said "NOT fixed — Daniel's
+  call" for a day after it had been fixed, and the 16 Nov audit found it. It
+  is kept, struck through, because the measurement under it is the useful
+  part and because this is what the audit was looking for.
+
+  **BOTH THINGS THAT RESTED ON THE BROKEN NUMBER WERE RE-DERIVED** in that
+  commit, and the answer was not what this entry predicted:
+
+  - **The 33.5px baseline offset did NOT have to change.** The word tab went
+    from 400 13.333px to 700 17px/18.7px and its baseline moved **0.2px**, in
+    both themes. That is not luck: the nav row is baseline-aligned and its
+    baseline is set by the LOGO, whose height comes from a fixed 28.2px
+    drawing rather than from type — the word tabs were always aligning to it,
+    not the reverse. `one-header-line.js` went green on the new numbers
+    without being touched.
+  - **The bank tabs now land as the mock drew them**: 14/700 against a real
+    17/700, where the day before they were 14/700 against an accidental
+    13.333/400 and looked larger and bolder than the row above them. Nothing
+    in that commit changed; it simply lands correctly.
+
+  **And a guard went in so it cannot come back:** `css-hazards.test.js` fails
+  on any `font:` shorthand that MIXES `inherit` with other values — that
+  exact shape, not every use of `inherit`, because condemning the ~30 correct
+  `font: inherit` lines in this file is how a check becomes one people skim.
+  Two rules were wrong, `.top-tab` and `.top-strut`, and they were wrong
+  TOGETHER — the strut carries a word tab's metrics on purpose, so the logo
+  kept lining up while both sat at the default. That is why nothing ever
+  looked broken enough to chase.
+
+  The original finding, kept for the measurement:
+
+  ```css
+  .top-tab { font: 700 17px/1.1 inherit; font-family: inherit; }
+  ```
+
+  The `font` shorthand's last value must be a font-FAMILY, and `inherit` is not
+  a family token there, so the whole declaration is invalid and is dropped —
+  the 17px and the 700 with it. `font-family: inherit` on the next line still
+  applies, which is why the family looks right and nothing ever looked broken
+  enough to chase.
+
+  MEASURED, not inferred: the parsed rule in the CSSOM contains no `font-size`
+  and no `font-weight` at all; `font: 700 17px/1.1 inherit` parses to `""`
+  while the same declaration ending in `sans-serif` parses fine; the tabs
+  compute to **400 13.333px**, the UA button default; and the valid shorthand
+  applied inline takes them straight to 17px/700.
+
+  So the type ladder's top rung had never been on screen. Two things rested
+  on the broken number and were re-derived when it was fixed — see above for
+  what the re-derivation actually found.
 
 - **UI STATE LEAKS BETWEEN SCENARIOS, and it cost two days of calling two
   tests "flaky"** (settled 2026-08-22). The runner copies a fresh LIBRARY per
@@ -1807,6 +2595,19 @@ Kept here because they otherwise live only in a chat that ends.
   declined" — those are different bugs and the fixes are nowhere near each
   other.
 
+  **THE FOUR-TAB REDESIGN PLAUSIBLY REMOVES ITS CAUSE, AND THAT IS NOT THE SAME
+  AS FIXING IT** (2026-11-14). Ownership there stops being derived from which
+  of two regions holds focus and becomes "which tab is selected", because the
+  redesign puts one navigable list on screen at a time. If the diagnosis above
+  is right, the Windows failure cannot happen in that shape: nothing depends on
+  a `<button>` taking focus, so Chromium's macOS-convention behaviour and the
+  re-render that destroyed focus both stop mattering.
+  **DO NOT RECORD IT AS FIXED.** It has never been reproduced on a PC, the
+  diagnosis is still DIAGNOSED, NOT CONFIRMED, and a cause removed by accident
+  is exactly the kind of thing this file has twice been wrong about — "a cause
+  that was never established, only made impossible". It needs a real Windows
+  check, and the UI suite has still never run on Windows at all.
+
 - **THE UI SUITE HAS NEVER RUN ON WINDOWS, not once.** CI runs `npm test` on
   ubuntu and no job anywhere runs `test:ui`. Every scenario this project trusts
   has been proven on exactly one platform, which is how the arrow bug above
@@ -1863,6 +2664,73 @@ Kept here because they otherwise live only in a chat that ends.
   echo, would at least separate "the write is refused" from "it takes and
   you cannot hear it" — which is a real answer either way, and the only kind
   this project accepts.
+
+- **PICKUP COMPRESS TAKES, AND DANIEL CANNOT HEAR IT** (measured 2026-11-15).
+  The same question as above, asked of a MODELED parameter, and answered.
+
+  Daniel: every other CP80 parameter works, `egp_pucm` does not. Three causes
+  were possible and they have nothing in common — the write is refused, the
+  write is accepted and ignored by the instrument, or the app never sends it.
+
+  SWEPT ON HARDWARE with an Electric Grand loaded and a live session, each
+  value written and then read back, against TWO controls from the same group
+  so that "the write did not take" could be told from "the method is wrong":
+
+  ```
+  egp_pucm  Pickup Compress    set 0/64/127 -> echo 0/64/127 -> read 0/64/127
+  egp_rell  Release Length     set 0/64/127 -> echo 0/64/127 -> read 0/64/127
+  egp_dyna  Dynamics           set 0/64/127 -> echo 0/64/127 -> read 0/64/127
+  ```
+
+  Pickup Compress behaves EXACTLY like the two controls. The device echoes
+  every value and reads it back. So the app sends it, the instrument accepts
+  it, and it survives — which eliminates "refused" and "never sent" and leaves
+  only **it takes and you cannot hear it**.
+
+  WHAT THAT DOES NOT SETTLE, and must not be written up as if it did: whether
+  the parameter is inert on this firmware, inert on this sound, or audible
+  only under a condition nobody has identified. Nothing here establishes any
+  of those, and the app is not at fault in any of them.
+
+  **THE DISPLAY STRING MOVES — AND IT PROVES LESS THAN WE EXPECTED IT TO**
+  (measured the same day, straight after). The `0x23` reply's 4th field is the
+  device's own display string, which is how the enum labels were harvested on
+  2026-08-09. Read directly off the wire, reusing probe.js's `Seven` class:
+
+  ```
+  22|egp_pucm|0|000     23|egp_rell|0|000     28|egp_dyna|0|000
+  22|egp_pucm|64|064    23|egp_rell|64|064    28|egp_dyna|64|064
+  22|egp_pucm|127|127   23|egp_rell|127|127   28|egp_dyna|127|127
+  ```
+
+  The field tracks the value for Pickup Compress exactly as it does for both
+  controls. So the instrument stores it, formats it, and reports it back.
+
+  **BUT FOR A CONTINUOUS PARAMETER THE DISPLAY IS JUST `%03d` OF THE VALUE**,
+  and a stub would format its stored number the same way. That is the whole
+  catch: the enum sweep of 2026-08-09 got real evidence from this field
+  because an enum's display is a LABEL — "Default e.piano" — which only
+  something consuming the value can produce. A zero-padded number is produced
+  by the formatter alone. So this test discriminates for enums and does NOT
+  discriminate for 0..127 parameters, which is worth knowing before anyone
+  reaches for it again.
+
+  WHAT IS NOW RULED OUT: the app not sending it, the write being refused, the
+  value not being stored, and the parameter being absent from the device's own
+  table. WHAT REMAINS OPEN, with nothing here favouring any of them: inert on
+  this firmware, inert on this sound, or audible only under some condition
+  nobody has identified. The next real evidence has to come from listening,
+  not from the protocol.
+
+  ONE INCIDENT WORTH RECORDING, because it is a trap with teeth. The id
+  encoding is THREE bytes — `0x00, (id>>7)&0x7F, id&0x7F` — and a two-byte
+  little-endian version of it is not a silent no-op: the instrument read the
+  malformed frame as addressing **id 0** and answered with a `0x23` about
+  `rho_tp`. Nothing was altered (checked afterwards: `rho_tp` 8, "Default
+  e.piano", which is this patch's own value, and a `0x20` touches only the
+  edit buffer) — but a wrong id encoding will quietly address a DIFFERENT
+  parameter rather than failing. Copy `idBytes` from probe.js; do not
+  re-derive it.
 
 ### There are no modes (settled 2026-08-12)
 
@@ -1961,7 +2829,7 @@ it.
 edit buffer off the instrument and writes that to a file, which can be sent back
 any time — so the hold keeps a sound *in that preset on the instrument*, which is
 a different and optional thing. UI copy must not present it as the only way to
-keep work (`out/save-what-you-hear.md` §4). The sentence that did —
+keep work (`docs/save-what-you-hear.md` §4). The sentence that did —
 "Nothing is kept until you hold the button on the Seven" — was false in the
 direction that loses work: it told the player the computer was not an option.
 
@@ -1991,6 +2859,43 @@ the read pattern changes.
 
 That cost is why the read happens after the player has chosen, never while a
 dialog is opening and never on the way out of a patch.
+
+### THE BOOT CONNECTION TAKES ~2.1 SECONDS (measured 2026-11-15)
+
+**Nobody had measured this, and the 1363ms above is NOT it.** That figure is
+`readBuffer` — 110 parameter reads — a different sequence that was being
+quoted for the connection because it was the only number on record.
+
+`midi.connect()` covers: find the port, open it, the mandatory STRING-4
+liveness probe, the device's OWN parameter table (`0x10` for the count then
+`0x14` per id), the sound table (`0x42` per id), and the globals.
+
+MEASURED on Daniel's unit, FW 1.37, 27 sounds installed, five consecutive
+connects each preceded by a disconnect and a 900ms settle:
+
+```
+run 1  1765ms      min     1765ms
+run 2  2072ms      median  2072ms
+run 3  2079ms      max     2091ms
+run 4  2068ms      spread   327ms
+run 5  2091ms
+```
+
+Timed around the IPC call rather than inside the main process, deliberately:
+the bridge is part of what a person waits through.
+
+**The first connect was the fastest by ~300ms and the other four clustered
+within 23ms of each other.** That is one observation, not a property — n=1 for
+the first — and it is recorded without a theory attached rather than filed
+under the nearest story.
+
+**The sound table scales with what is installed.** 27 sounds here; a unit with
+no expansions reads 24, one with all of them more. So this figure belongs to
+THIS instrument, and a bare Seven should be expected to come in slightly
+under it.
+
+This is the number the boot loader exists for: two seconds is long enough that
+a blank window reads as a broken app.
 
 Two rules, both mutation-proven in `test/save-plan.test.js`:
 

@@ -11,7 +11,9 @@ const path = require('path');
 const { LibraryStore, writeAtomic } = require('./library-store');
 const { Donations } = require('./donations');
 const { Telemetry } = require('./telemetry');
+const { buildCcMap } = require('./cc-map');
 const demoCleanup = require('./demo-cleanup');
+const libraryMigrate = require('./library-migrate');
 const globalsCleanup = require('./globals-cleanup');
 const { buildReport, reportFileName } = require('./instrument-report');
 const { formatSetlist } = require('./setlist-text');
@@ -272,6 +274,33 @@ function getMidi() {
 function registerMidiIpc() {
   ipcMain.handle('midi:connect', () => getMidi().connect());
   ipcMain.handle('midi:disconnect', () => getMidi().disconnect());
+  // IS A SEVEN ON THE BUS? Asked SYNCHRONOUSLY, before the window paints.
+  //
+  // The app used to paint its full DISCONNECTED state for over a second on
+  // launch — "No instrument connected", a Connect button, empty lists — while
+  // the Seven was plugged in and already being read. The first thing it said
+  // was false.
+  //
+  // The boot loader covers the window and so hides that, but it was shown by
+  // the renderer a beat later, which is the beat you could see. The answer has
+  // to be available BEFORE first paint, and `portPresent()` can give it:
+  // port NAMES only, opening nothing and sending nothing, so it is safe to ask
+  // at any moment and costs no round trip to the instrument.
+  //
+  // sendSync, deliberately. `invoke` is a promise, and a promise resolves after
+  // the paint this exists to get in front of. This is the one place in the app
+  // that needs an answer before a frame, and it is a two-field boolean rather
+  // than anything that could block.
+  ipcMain.on('midi:port-present', (e) => {
+    try {
+      e.returnValue = getMidi().portPresent();
+    } catch {
+      // NEVER THROWS INTO THE RENDERER'S FIRST SCRIPT. A failure here would
+      // stop the page before anything rendered at all; a false answer only
+      // costs the loader.
+      e.returnValue = false;
+    }
+  });
   ipcMain.handle('midi:status', () => getMidi().status());
   // "Is one plugged in?" — port names only, nothing opened or sent, so the
   // renderer can ask on a timer while disconnected.
@@ -325,6 +354,23 @@ function registerMidiIpc() {
     const p = process.env.SEVEN_UI_SIGNAL;
     if (!p) return null;
     try { return fs.readFileSync(p, 'utf8').trim(); } catch { return ''; }
+  });
+  // A PROMPT NOBODY CAN SEE IS NOT A PROMPT (Daniel, 18 Nov 2026).
+  //
+  // ui.note() pushes onto an array that is emitted ONCE, as a single
+  // [ui-test] line, when the scenario ends. So "WAITING FOR YOU: TURN THE
+  // TREBLE KNOB" could not reach anybody until after the wait it was asking
+  // about had already timed out. Both hands-on scenarios were therefore inert
+  // in practice: the person is at the panel, waiting to be told what to do,
+  // and the instruction arrives in the transcript thirty seconds too late.
+  //
+  // This goes straight to the main process's stdout, unbuffered, so the runner
+  // can echo it the moment it is written. It carries no state and reads
+  // nothing — a prompt is all it is.
+  ipcMain.handle('dev:prompt', (_e, { text }) => {
+    if (!process.env.SEVEN_UI_SIGNAL) return false;
+    console.log(`[ui-prompt]${String(text || '').replace(/\s+/g, ' ').trim()}`);
+    return true;
   });
   ipcMain.handle('midi:present', () => {
     try {
@@ -546,14 +592,10 @@ function registerEditIpc() {
     }
   });
 
-  // The CC number -> parameter key map, straight from the schema (every cc
-  // there came off the device; none carry ccUnverified). -1 means the
-  // parameter has no CC.
-  ipcMain.handle('edit:ccMap', () => {
-    const map = {};
-    for (const p of getSchema().parameters) if (p.cc >= 0) map[p.cc] = p.key;
-    return map;
-  });
+  // The CC number -> parameter key map. Built from `flag`, not from `cc`:
+  // see src/cc-map.js for why reading `cc` alone put Bank Select and the Mod
+  // Wheel into the map as expression-pedal parameters.
+  ipcMain.handle('edit:ccMap', () => buildCcMap(getSchema().parameters));
 
   // The instrument's own global options. Read is the whole array; the write
   // is refused by the MIDI layer for any index whose meaning has not been
@@ -789,18 +831,27 @@ async function sendDailyPing() {
   const platform = process.platform === 'win32' ? 'win'
     : process.platform === 'darwin' ? 'mac' : null;
   if (!platform) return;   // unsupported platform → never ping
+  // `first` IS ADDED ONLY WHEN TRUE, and as a literal boolean. The relay
+  // accepts a literal `true` and nothing else, and an ABSENT key is its
+  // documented "not a new install" — so `first: false` would be a third thing
+  // to agree about for no gain, and `first: 'true'` would be silently ignored.
+  // Built conditionally rather than passed through, so neither can happen.
+  const body = { platform, version };
+  if (decision.first) body.first = true;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PING_TIMEOUT_MS);
   try {
     await fetch(PING_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ platform, version }),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     // Recorded only because it left. A failure that consumed the day would
-    // mean an app that is offline every morning never checks in at all.
-    t.recordPing(decision.day);
+    // mean an app that is offline every morning never checks in at all — and
+    // a first ping that failed must stay first, or an install whose first
+    // launch was offline is never counted.
+    t.recordPing(decision.day, { first: decision.first });
   } catch {
     /* offline, blocked, endpoint down — all fine, all silent */
   } finally {
@@ -1011,11 +1062,25 @@ function createWindow() {
   // Fit the primary display: never open larger than the work area, and never
   // let the minimum width exceed the screen itself.
   const work = screen.getPrimaryDisplay().workAreaSize;
+  // SEVEN_WINDOW_WIDTH — development only, and it exists because otherwise a
+  // whole class of bug is untestable here.
+  //
+  // The carousel's narrow-width rule is a media query on the VIEWPORT, and
+  // `window.resizeTo` is ignored in Electron's renderer (CLAUDE.md). A
+  // scenario can squeeze #main, but that changes no media query — so the one
+  // thing that needed proving, that a narrow window tucks the peeks away from
+  // the Save patch button, could only be reasoned about.
+  //
+  // It lowers minWidth with the width, because minWidth would otherwise clamp
+  // the window straight back up and the test would silently measure the
+  // default. Clamped to 480 so a typo cannot open an unusable window.
+  const asked = Number(process.env.SEVEN_WINDOW_WIDTH) || 0;
+  const forced = asked > 0 ? Math.max(480, asked) : 0;
   const win = new BrowserWindow({
     useContentSize: true,
-    width: Math.min(1440, work.width),
+    width: forced || Math.min(1440, work.width),
     height: Math.min(900, work.height),
-    minWidth: Math.min(1280, work.width),
+    minWidth: forced || Math.min(1280, work.width),
     backgroundColor: '#141416',
     title: 'Crumar Seven Editor',
     webPreferences: {
@@ -1054,9 +1119,48 @@ function createWindow() {
           `window.__SEVEN_ENV = ${JSON.stringify(testEnv)};\n`
           + `${fs.readFileSync(path.join(root, 'test', 'ui', 'harness.js'), 'utf8')}\n;true;`
         );
+        // THE BOOT LOADER COVERS THE APP WHILE THE INSTRUMENT IS READ, and
+        // did-finish-load fires long before that read resolves. A scenario
+        // starting there meets a full-window overlay: measured 16 Nov 2026,
+        // picker-caret.js failed with "a click at its centre lands on
+        // <boot-loader>, not the control" — the scenario was right and the
+        // app was fine.
+        //
+        // So the suite waits for the app to be ready for a gesture, which is
+        // what every scenario has always assumed. This is the runner's job
+        // and not each scenario's: a starting state every one of them needs
+        // is infrastructure, and sixty copies of a poll is sixty chances to
+        // forget one.
+        //
+        // SEVEN_UI_WATCH_BOOT opts out, for the one scenario whose SUBJECT is
+        // the loader — it has to see it up, and waiting would hide the thing
+        // it measures. It changes the starting state rather than disarming an
+        // assertion, which is the distinction @env exists for.
+        if (!process.env.SEVEN_UI_WATCH_BOOT) {
+          await win.webContents.executeJavaScript(
+            'new Promise((done) => {'
+            + ' const t0 = Date.now();'
+            + ' (function poll() {'
+            + '   const n = document.getElementById("boot-loader");'
+            + '   if (!n || n.hidden || Date.now() - t0 > 20000) return done(true);'
+            + '   setTimeout(poll, 50);'
+            + ' })();'
+            + '})'
+          );
+        }
         const outcome = await win.webContents.executeJavaScript(
           `Promise.resolve(${fs.readFileSync(process.env.SEVEN_UI_TEST, 'utf8')})` +
-            '.then((r) => (r && r.skipped ? { skipped: String(r.skipped) } : null))'
+            // `hand` RIDES ALONG, because the runner has to tell two kinds of
+            // skip apart and cannot do it from the reason text (18 Nov 2026).
+            // A device pass that skipped a scenario needing a HAND at the
+            // panel is a failed pass the same way a missing instrument is —
+            // but "nobody answered the prompt" does not match "no instrument
+            // attached", so it was being reported as an ordinary precondition
+            // and the pass ended without saying so. A flag the scenario sets
+            // is not a regex on prose: it cannot be defeated by rewording.
+            '.then((r) => (r && r.skipped'
+            + ' ? { skipped: String(r.skipped), hand: !!r.hand }'
+            + ' : null))'
         );
         if (outcome && outcome.skipped) return report(outcome);
         report(await win.webContents.executeJavaScript('window.ui.result()'));
@@ -1084,6 +1188,22 @@ function createWindow() {
   // save patches, and there is no version of that which is safe against real
   // data. If a probe is only meaningful against the real library, the probe is
   // wrong — take a copy and point at it.
+  // SEVEN_REEL IS THE SAME HAZARD AND TAKES THE SAME REFUSAL. It drives the
+  // app from a script for several seconds, which means it can save patches —
+  // the exact shape of the 2026-09-08 probe that renamed a sound in the real
+  // library. A capture hook is not a safe hook just because its OUTPUT is a
+  // picture.
+  if (process.env.SEVEN_REEL && !process.env.SEVEN_LIBRARY_DIR) {
+    console.error(
+      'REFUSED: SEVEN_REEL with no SEVEN_LIBRARY_DIR would run against the '
+      + 'REAL library, and a driving script can write to it.\n'
+      + 'Point SEVEN_LIBRARY_DIR at a scratch directory — out/reel/reel.sh '
+      + 'copies one per shot.'
+    );
+    app.exit(2);
+    return;
+  }
+
   if (process.env.SEVEN_UI_TEST && !process.env.SEVEN_LIBRARY_DIR) {
     console.error(
       'REFUSED: SEVEN_UI_TEST with no SEVEN_LIBRARY_DIR would run against the '
@@ -1114,6 +1234,192 @@ function createWindow() {
         console.log(`captured ${process.env.SEVEN_SHOT}`);
         app.quit();
       }, Number(process.env.SEVEN_SHOT_DELAY || 1500));
+    });
+  }
+
+  // ---- SEVEN_REEL: MANY FRAMES FROM ONE SESSION --------------------------
+  //
+  // SEVEN_SHOT above captures once and quits, which is right for a release
+  // screenshot and useless for MOTION. This is its sibling: a driving script
+  // runs in the page while an interval writes numbered frames, and the run
+  // ends when that script's promise settles.
+  //
+  //   SEVEN_REEL=<dir>         0001.png, 0002.png, … written here
+  //   SEVEN_REEL_JS=<path>     the driving script, same shape as a scenario
+  //   SEVEN_REEL_FPS=15        capture rate
+  //   SEVEN_REEL_SLOWMO=4      how much to slow the app's own motion
+  //
+  // SLOW THE APP, SPEED THE VIDEO. The card stack's transition is 0.3s; at
+  // 15fps that is four frames and reads as teleporting. So every animation's
+  // playbackRate is divided by SLOWMO and ffmpeg plays the result back at
+  // FPS * SLOWMO — smooth motion, and NOTHING SHIPPED CHANGES. It scales
+  // rather than replaces: a blanket `*` override would flatten every
+  // deliberately different duration in the stylesheet into one.
+  //
+  // THE WEB ANIMATIONS API DOES THE SCALING, not a CSS rewrite. CSS
+  // transitions are real Animation objects in document.getAnimations(), and
+  // playbackRate on a running one slows the remainder. Hooking
+  // transitionstart/animationstart catches each at its first frame, and a
+  // slow sweep catches anything that started between ticks.
+  //
+  // CAPTURES DO NOT QUEUE. capturePage() is slower than 15fps asks for, so a
+  // tick arriving while one is in flight is SKIPPED AND COUNTED rather than
+  // stacked — an unbounded queue would drift further behind the whole run and
+  // the timings would be a fiction. The counts are printed at the end,
+  // because a shot that skipped a third of its ticks did not capture what its
+  // timings claim.
+  if (process.env.SEVEN_REEL) {
+    win.webContents.once('did-finish-load', async () => {
+      const dir = process.env.SEVEN_REEL;
+      const fps = Math.max(1, Number(process.env.SEVEN_REEL_FPS) || 15);
+      const slowmo = Math.max(1, Number(process.env.SEVEN_REEL_SLOWMO) || 4);
+      let n = 0; let captured = 0; let skipped = 0; let busy = false; let timer = null;
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        const root = path.join(__dirname, '..');
+        const reelEnv = Object.fromEntries(
+          Object.entries(process.env).filter(([k]) => k.startsWith('SEVEN_'))
+        );
+        await win.webContents.executeJavaScript(
+          `window.__SEVEN_ENV = ${JSON.stringify(reelEnv)};\n`
+          + `${fs.readFileSync(path.join(root, 'test', 'ui', 'harness.js'), 'utf8')}\n;true;`
+        );
+        const reduced = await win.webContents.executeJavaScript(
+          "matchMedia('(prefers-reduced-motion: reduce)').matches"
+        );
+        if (reduced) console.error('[reel] WARNING: prefers-reduced-motion is ON — there is no motion to shoot');
+        // SCALING THE COMPUTED CSS DURATIONS, not the Web Animations
+        // playbackRate. The playbackRate route was tried first and MEASURED
+        // not to work: setting 0.25 by hand on all five of the stack's
+        // running transitions, and reading it back as 0.25, left the movement
+        // taking 347ms against an untouched 348ms. Chromium accepts the rate
+        // on a CSSTransition and does not retime it.
+        //
+        // So each element's own transition-duration, animation-duration and
+        // the matching delays are read and MULTIPLIED, element by element.
+        // That keeps every deliberately different duration in the stylesheet
+        // in proportion — a blanket `*` override would flatten the 140ms
+        // chevron, the 180ms tray and the 300ms stack into one number.
+        //
+        // RE-APPLIED ON EVERY RENDER. The detail pane replaces its contents
+        // wholesale, so elements scaled a moment ago are gone and their
+        // replacements arrive at shipped speed. A MutationObserver re-sweeps,
+        // debounced to a frame so a burst of renders costs one pass.
+        await win.webContents.executeJavaScript(`(() => {
+          const k = ${slowmo};
+          window.__REEL_SLOWMO = k;
+          const mul = (list) => list.split(',').map((v) => {
+            const t = v.trim();
+            const ms = t.endsWith('ms') ? parseFloat(t) : parseFloat(t) * 1000;
+            return (Number.isFinite(ms) ? ms * k : 0) + 'ms';
+          }).join(', ');
+          const anyNonZero = (s) => /[1-9]/.test(s || '');
+          const scale = (el) => {
+            if (!el || el.nodeType !== 1 || el.dataset.reelScaled === String(k)) return;
+            const cs = getComputedStyle(el);
+            if (anyNonZero(cs.transitionDuration)) el.style.transitionDuration = mul(cs.transitionDuration);
+            if (anyNonZero(cs.transitionDelay)) el.style.transitionDelay = mul(cs.transitionDelay);
+            if (anyNonZero(cs.animationDuration)) el.style.animationDuration = mul(cs.animationDuration);
+            if (anyNonZero(cs.animationDelay)) el.style.animationDelay = mul(cs.animationDelay);
+            el.dataset.reelScaled = String(k);
+          };
+          const sweep = () => { document.querySelectorAll('*').forEach(scale); };
+          let queued = false;
+          const soon = () => {
+            if (queued) return;
+            queued = true;
+            requestAnimationFrame(() => { queued = false; sweep(); });
+          };
+          sweep();
+          new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true });
+          window.__reelSweep = sweep;
+
+          // AND THE APP'S OWN TIMERS, or the two halves come apart.
+          //
+          // Scaling CSS alone was measured failing: the stack's transition
+          // became 1200ms while app.js's TURN_MS stayed at 300, so the turn
+          // ENDED and re-rendered a quarter of the way through the movement,
+          // cancelling the transitions. The animations reported themselves as
+          // 1200ms and finished in 348ms, which is the signature of being
+          // cancelled rather than completing.
+          //
+          // "Slow the app down" has to mean the whole app. setTimeout and
+          // setInterval are multiplied by the same k, so JS sequencing and CSS
+          // motion stay in step — view-anim's own timer guarantees, the
+          // stack's TURN_MS, the tray's 180ms, all of it moves together.
+          //
+          // IT SLOWS THE DRIVING SCRIPT TOO, which is wanted rather than
+          // tolerated: ui.sleep stretches by k, so the same gesture is
+          // captured in k times as many frames, and ffmpeg plays them back at
+          // FPS * k for normal-speed motion at k times the temporal
+          // resolution. That is the whole trick.
+          if (k !== 1) {
+            const ST = window.setTimeout.bind(window);
+            const SI = window.setInterval.bind(window);
+            window.setTimeout = (fn, d, ...rest) => ST(fn, (Number(d) || 0) * k, ...rest);
+            window.setInterval = (fn, d, ...rest) => SI(fn, (Number(d) || 0) * k, ...rest);
+          }
+          return k;
+        })()`);
+        // The boot loader covers the window while the instrument is read, the
+        // same reason the UI runner waits above.
+        await win.webContents.executeJavaScript(
+          'new Promise((done) => { const t0 = Date.now(); (function poll() {'
+          + ' const b = document.getElementById("boot-loader");'
+          + ' if (!b || b.hidden || Date.now() - t0 > 20000) return done(true);'
+          + ' setTimeout(poll, 50); })(); })'
+        );
+        // ARMING: SHOTS SHOULD START ON THE ACTION, not on the app loading.
+        //
+        // Every shot needs setup — open the library, select a patch, wait for
+        // the pane — and captured from the first frame that is seconds of
+        // nothing at the head of a two-second clip. A script that wants a
+        // tight start logs `[reel-arm]` when its setup is done and capture
+        // begins there. Scripts that do not say anything are captured from
+        // the beginning, which is the old behaviour and the safe default.
+        //
+        // VIA console-message rather than polling the page: asking the
+        // renderer for a flag on every tick is an IPC round trip per frame,
+        // and the ticks are already the thing competing with capturePage.
+        let armed = true;
+        if (process.env.SEVEN_REEL_ARM) {
+          armed = false;
+          win.webContents.on('console-message', (_e, _lvl, message) => {
+            if (!armed && String(message).includes('[reel-arm]')) armed = true;
+          });
+        }
+        timer = setInterval(() => {
+          if (!armed) return;
+          if (busy) { skipped += 1; return; }
+          busy = true;
+          win.webContents.capturePage().then((img) => {
+            n += 1;
+            fs.writeFileSync(path.join(dir, `${String(n).padStart(4, '0')}.png`), img.toPNG());
+            captured += 1;
+          }).catch(() => { /* a frame lost is a frame, not a run */ })
+            .finally(() => { busy = false; });
+        }, Math.round(1000 / fps));
+        // THE SCRIPT'S ANSWER IS PRINTED. The harness buffers ui.note for the
+        // UI runner to render, and nothing renders it here — so a measuring
+        // shot that returned its findings had them silently discarded. A reel
+        // script that wants to SAY something returns it.
+        const answer = await win.webContents.executeJavaScript(
+          `Promise.resolve(${fs.readFileSync(process.env.SEVEN_REEL_JS, 'utf8')})`
+        );
+        if (answer !== undefined) console.log(`[reel-says] ${JSON.stringify(answer)}`);
+        clearInterval(timer); timer = null;
+        // FLUSH. A capture in flight when the script resolved is a frame that
+        // exists; exiting on top of it would truncate the PNG.
+        for (let i = 0; i < 100 && busy; i += 1) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        console.log(`[reel] captured ${captured} skipped ${skipped} fps ${fps} slowmo ${slowmo} reduced ${reduced}`);
+        app.exit(0);
+      } catch (err) {
+        if (timer) clearInterval(timer);
+        console.error(`[reel] driving script failed: ${(err && err.message) || err}`);
+        app.exit(1);
+      }
     });
   }
 }
@@ -1200,20 +1506,20 @@ function checkForUpdates({ manual = false } = {}) {
 // across, ONCE, and only by copying: if any of this is wrong, the original is
 // still sitting where it was. Guarded, because failing to find an old library
 // must never stop the app opening.
+// THE DECISION IS IN src/library-migrate.js, where `npm test` can reach it.
+// This is a data migration that runs once on a real library, so the four
+// rules it has to keep — never touch an existing destination, copy rather
+// than move, no-op on a missing source, never stop the app opening — are
+// pinned in test/library-migrate.test.js against a real temporary directory.
+// Main only supplies the paths.
 function migrateLegacyLibrary() {
-  if (process.env.SEVEN_LIBRARY_DIR) return;
-  try {
-    const dest = path.join(app.getPath('userData'), 'Library');
-    if (fs.existsSync(dest)) return;
-    const legacy = path.join(
-      path.dirname(app.getPath('userData')), 'Crumar Seven Editor', 'Library'
-    );
-    if (!fs.existsSync(legacy)) return;
-    fs.cpSync(legacy, dest, { recursive: true });
-    console.log(`[library] carried over from ${legacy}`);
-  } catch (err) {
-    console.warn(`[library] could not carry over the old folder: ${err.message}`);
-  }
+  const r = libraryMigrate.migrateLegacyLibrary({
+    userDataDir: app.getPath('userData'),
+    libraryOverride: process.env.SEVEN_LIBRARY_DIR || null,
+    log: (line) => console.log(line),
+  });
+  if (!r.ran && r.error) console.warn(`[library] ${r.reason}`);
+  return r;
 }
 
 // What the cleanup did, for the renderer to say once. Held in memory: if the
