@@ -508,3 +508,75 @@ test('nothing is modelled without a position or the pedal\'s own parameters', ()
   assert.strictEqual(R.pedalEstimates({ exp_fn: 0, exp_mn: 0 }, 64), null, 'no exp_mx');
   assert.strictEqual(R.pedalEstimates({ exp_mn: 0, exp_mx: 127 }, 64), null, 'no exp_fn');
 });
+
+// ── THE STATE PILL CARRIES THE RAW SWITCH VALUE ──────────────────────────────
+//
+// WHY THE ATTRIBUTE EXISTS (5 Dec 2026). The first press of an FX section's
+// ON/OFF pill on a patch that is not yet live has to be replayed once the
+// session opens, and the value to replay cannot come from the app's belief —
+// there is no live session to hold one. It comes from what is rendered, which
+// is device state. audition.js reads `data-switch-value` for that, so these
+// assert the attribute is there and carries the RAW value.
+//
+// THE `veq_byp` CASE IS THE WHOLE POINT. Five switches read 1 for ON; the EQ's
+// is a BYPASS, so 1 means OFF and `renderSection` inverts it when it picks the
+// `off` class. A pill whose value were taken from the ON/OFF text or from
+// `aria-pressed` would be right for those five and wrong for the EQ, which is
+// the one way this can break while every other section looks fine.
+const pillOf = (html, key) => {
+  const m = new RegExp(`<button[^>]*data-switch="${key}"[^>]*>(ON|OFF)</button>`).exec(html);
+  if (!m) return null;
+  const v = /data-switch-value="([^"]*)"/.exec(m[0]);
+  const pressed = /aria-pressed="(true|false)"/.exec(m[0]);
+  return { raw: v ? v[1] : null, shown: m[1], pressed: pressed && pressed[1] };
+};
+
+const withSwitches = (params) => {
+  const p = patchFor(schema.sounds[0]);
+  Object.assign(p.params, params);
+  return p;
+};
+
+test('every state pill carries data-switch-value, and it is the raw value', () => {
+  const SW = ['fx1_sw', 'fx2_sw', 'amp_sw', 'rev_sw', 'pad_sw', 'veq_byp'];
+  for (const raw of [0, 1]) {
+    const html = R.renderDetail(
+      withSwitches(Object.fromEntries(SW.map((k) => [k, raw]))),
+      { collapsed: {}, live: false }
+    );
+    for (const key of SW) {
+      const pill = pillOf(html, key);
+      assert.ok(pill, `${key}: a pill is rendered`);
+      assert.strictEqual(pill.raw, String(raw),
+        `${key}: data-switch-value is the raw ${raw}, not the displayed state`);
+    }
+  }
+});
+
+test('veq_byp is the case where raw and displayed disagree', () => {
+  // RAW 1 ON A BYPASS MEANS OFF. The attribute must still say 1.
+  const off = R.renderDetail(withSwitches({ veq_byp: 1, fx1_sw: 1 }),
+    { collapsed: {}, live: false });
+  const eqOff = pillOf(off, 'veq_byp');
+  assert.strictEqual(eqOff.shown, 'OFF', 'the EQ reads OFF at raw 1');
+  assert.strictEqual(eqOff.pressed, 'false', 'and aria-pressed agrees with the display');
+  assert.strictEqual(eqOff.raw, '1', 'but the attribute carries the RAW 1');
+
+  // And the same patch's FX1 is the opposite way round at the same raw value,
+  // which is what makes a display-derived flip wrong for exactly one section.
+  const fx1On = pillOf(off, 'fx1_sw');
+  assert.strictEqual(fx1On.shown, 'ON', 'FX1 reads ON at raw 1');
+  assert.strictEqual(fx1On.raw, '1', 'from the same raw 1');
+
+  // RAW 0 ON A BYPASS MEANS ON.
+  const on = R.renderDetail(withSwitches({ veq_byp: 0, fx1_sw: 0 }),
+    { collapsed: {}, live: false });
+  assert.strictEqual(pillOf(on, 'veq_byp').shown, 'ON', 'the EQ reads ON at raw 0');
+  assert.strictEqual(pillOf(on, 'veq_byp').raw, '0', 'and the attribute says 0');
+  assert.strictEqual(pillOf(on, 'fx1_sw').shown, 'OFF', 'while FX1 reads OFF at raw 0');
+
+  // THE FLIP audition.js COMPUTES, spelled out for both: 1 - raw, which is
+  // the value the player asked for in each case regardless of what it says.
+  assert.strictEqual(1 - Number(eqOff.raw), 0, 'pressing an OFF-reading EQ asks for 0');
+  assert.strictEqual(1 - Number(pillOf(on, 'veq_byp').raw), 1, 'pressing an ON-reading EQ asks for 1');
+});

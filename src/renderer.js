@@ -886,8 +886,19 @@
         `<span class="fx-summary">${esc(sectionSummary(section, patch))}</span>` +
         // The pill is a control, but it renders DEVICE state only — app.js never
         // flips it from a click (see docs/DESIGN.md).
+        //
+        // `data-switch-value` IS THE RAW VALUE, AND THAT IS THE WHOLE POINT OF
+        // IT (5 Dec 2026). The first press of a pill on a patch that is not
+        // yet live has to be replayed once the session opens, and the value to
+        // replay cannot come from the app's belief — there is no live session
+        // to hold one. It comes from what is rendered, which is device state.
+        //
+        // NOT from the ON/OFF text and not from `aria-pressed`: both carry the
+        // DISPLAYED sense, and `veq_byp` is inverted — `off` above is true when
+        // the raw value is 1. Reading either of them would send the right byte
+        // for five sections and the wrong one for the EQ.
         (section.sw != null
-          ? `<button type="button" class="fx-state ${off ? 'off' : 'on'}" data-switch="${section.sw}" aria-pressed="${!off}">${off ? 'OFF' : 'ON'}</button>`
+          ? `<button type="button" class="fx-state ${off ? 'off' : 'on'}" data-switch="${section.sw}" data-switch-value="${patch.params[section.sw]}" aria-pressed="${!off}">${off ? 'OFF' : 'ON'}</button>`
           : '') +
         `</div>` +
         `<div class="fx-body"><div class="fx-body-inner"><div class="params">${rows}</div></div></div>` +

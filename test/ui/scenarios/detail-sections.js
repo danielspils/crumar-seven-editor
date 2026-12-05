@@ -79,4 +79,46 @@
   ui.note(`the pill answered: "${said}"`);
   ui.check(/connect the seven/i.test(said),
     `offline, the pill asks for the instrument instead of failing quietly ("${said}")`);
+
+  // ── THE RAW SWITCH VALUE REACHES THE SHIPPED PAGE (5 Dec 2026) ──────────
+  //
+  // WHAT THIS ADDS THAT THE UNIT TESTS CANNOT. The first press of a pill on a
+  // patch that is not live is replayed once the session opens, and the value
+  // replayed comes off `data-switch-value` — the raw value, because `veq_byp`
+  // is inverted and the displayed state is the wrong thing to flip.
+  // test/renderer.test.js pins the renderer's output and
+  // test/audition-pill.test.js pins what `handleStatePill` does with the
+  // attribute, but both work on strings and stubs. NEITHER PROVES THE
+  // ATTRIBUTE SURVIVES INTO THE REAL DOM, which is the one step between them.
+  //
+  // IT STOPS AT THE ATTRIBUTE, deliberately. Asserting the replay itself needs
+  // a live session and therefore the instrument; that half is covered by the
+  // unit tests above and belongs to hardware here.
+  const pills = ui.$$('#detail .fx-section .fx-state');
+  ui.note(`${pills.length} state pills on screen`);
+  let valued = 0;
+  for (const p of pills) {
+    const key = p.dataset.switch;
+    const raw = p.dataset.switchValue;
+    const shown = p.textContent.trim();
+    ui.note(`  ${String(key).padEnd(8)} raw="${raw}" shows ${shown}`);
+    // "0" or "1" and nothing else — an absent or empty attribute would be read
+    // as a missing value and drop the press, which is the safe failure but
+    // still a dead first click.
+    ui.check(raw === '0' || raw === '1',
+      `${key}: carries a usable raw value ("${raw}")`);
+    if (raw === '0' || raw === '1') valued += 1;
+    // AND THE EQ IS THE ONE WHERE THIS IS VISIBLE. veq_byp is a bypass: raw 1
+    // reads OFF. For every other section raw 1 reads ON. So the two disagree
+    // on screen, in the page, and that disagreement is the bug this guards.
+    if (key === 'veq_byp') {
+      ui.check((raw === '1') === (shown === 'OFF'),
+        `veq_byp is inverted in the page too (raw ${raw} shows ${shown})`);
+    } else if (raw === '0' || raw === '1') {
+      ui.check((raw === '1') === (shown === 'ON'),
+        `${key} is not inverted (raw ${raw} shows ${shown})`);
+    }
+  }
+  ui.check(valued === pills.length && valued > 0,
+    `every pill on screen carries its raw value (${valued}/${pills.length})`);
 })()

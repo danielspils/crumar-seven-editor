@@ -620,6 +620,25 @@
   };
 
   async function offerAudition() {
+    // EVERY PATH THAT REFUSES TO OPEN A SESSION DROPS THE PENDING MOVE
+    // (5 Dec 2026). `applyPendingIntent` already states the rule — "a pending
+    // move is a one-shot: if the send fails or the offer is declined, it is
+    // dropped rather than lying in wait" — and only the LAST branch of this
+    // function was keeping it. The four guards below returned with the intent
+    // still set, so a refused reach left a move lying in wait for the next
+    // successful entry.
+    //
+    // IT WAS REACHABLE, AND NOT ONLY BY THE CONTROL THAT SET IT. `app.js`
+    // calls `offerAudition()` on its own for a mode dropdown, with no intent
+    // of its own to overwrite a stale one. So: press a pill (or a bar) while
+    // disconnected and get the toast, plug in, then change a dropdown — and
+    // the session would open and fire the earlier flip. A write the player
+    // did not ask for, at a moment they were doing something else.
+    //
+    // Pre-existing for bars and range handles since 2026-08-12; found while
+    // adding the pill to the same mechanism, which is what made it worth
+    // closing rather than noting.
+    //
     // SILENT NO LONGER (Daniel, 18 Nov 2026). Both of these flags are cleared
     // in a `finally`, so only a promise that never settles can strand them —
     // and if one is stranded, every press from then on returned here and did
@@ -627,6 +646,7 @@
     // control. Whether this is what happened on the instrument is not
     // established; that it CAN happen and would be invisible is.
     if (offering || auditionInFlight) {
+      pendingIntent = null;
       toast('Still working on the last thing you asked for');
       return;
     }
@@ -635,13 +655,14 @@
     // start audition mode here walked the whole entry path and ended up
     // pressing the button that now reads "Reset sound", which asks about
     // discarding the very edits the user was in the middle of making.
-    if (isLive()) return;
+    if (isLive()) { pendingIntent = null; return; }
     // No cooldown and no once-per-patch memory: reaching for a control IS the
     // request to edit, so it asks every time. The modal-on-every-touch loop
     // this once guarded against was the recall echo ending live sessions, and
     // that is fixed at the source — suppressing the offer only left someone
     // who dismissed it with controls that did nothing at all.
     if (!isConnected()) {
+      pendingIntent = null;
       toast('Connect the Seven to edit sounds');
       return;
     }
@@ -650,6 +671,7 @@
     // never do anything. It is a real state — the pane can be open with no
     // patch chosen — so it gets a sentence rather than a fix.
     if (!auditionTarget()) {
+      pendingIntent = null;
       toast('Choose a patch first — there is nothing to edit yet');
       return;
     }
@@ -1607,6 +1629,55 @@
       sendEdit(key, current === 1 ? 0 : 1); // raw flip; `invert` is a display rule
       return;
     }
+    // NOT LIVE: REMEMBER THE FLIP, THEN OPEN THE SESSION.
+    //
+    // THIS WAS A GAP IN THE 2026-08-12 FIX, not a new problem. That fix —
+    // "the move itself was lost, so you had to make it twice: once to be
+    // asked, once to mean it" — covered rows, bars and range handles, because
+    // `pendingIntent` is only ever assigned by `intentFrom`, from selectors
+    // that all require a `.param` ancestor. THE PILL IS NOT IN A `.param`: it
+    // lives in `.fx-head` beside the section title, and reaches this function
+    // from its own listener in app.js, bypassing those handlers entirely. So
+    // the session opened, nothing was replayed, and the press was gone.
+    //
+    // AND IT WENT WITHOUT A TRACE. `sendEdit` returns early when not live, so
+    // nothing was written and NO DRIFT WAS RECORDED — which is why the leave
+    // guard stayed silent afterwards and the player had no second signal that
+    // anything had been missed (Daniel, 5 Dec 2026: two pills pressed on a
+    // fresh load, neither registered as an edit; sliders in the same session
+    // were fine, because sliders go through `intentFrom`).
+    //
+    // THE VALUE COMES FROM WHAT IS RENDERED, NOT FROM THE APP'S BELIEF. At
+    // first press there is no session, so `liveEdit.params[key]` does not
+    // exist. The pill shows DEVICE state — the rule that makes the pill safe
+    // at all — so the opposite of what is on screen is exactly what the
+    // player asked for.
+    //
+    // AND IT IS THE RAW VALUE, for the reason the live branch above states in
+    // one line: `invert` is a display rule. `veq_byp` is inverted, 1 meaning
+    // the EQ is OFF, and `renderSection` applies that inversion when it picks
+    // the `off` class. Deriving the flip from the ON/OFF text or from
+    // `aria-pressed` would send the right byte for five sections and the
+    // wrong one for the EQ, so the raw value is carried on the pill
+    // (`data-switch-value`, renderer.js).
+    //
+    // `intentFrom` IS DELIBERATELY NOT REUSED. It opens with
+    // `el.closest('.param')` and is built around a row that carries one key;
+    // widening it to cover a header control would make a narrow function
+    // general for a single caller.
+    //
+    // ONLY "0" AND "1" ARE ACCEPTED, and anything else drops the press rather
+    // than guessing: one lost click is better than one wrong write. Every
+    // section switch in the schema has max 1, so those are the only two values
+    // for which `1 - raw` means anything.
+    //
+    // MATCHED AS STRINGS, NOT THROUGH `Number()`. `Number('')` is 0, so an
+    // empty attribute would have read as a switch that is off and sent a 1 —
+    // a write invented out of a missing value. The test for that case was
+    // written first and caught it.
+    const attr = pill.dataset.switchValue;
+    const raw = attr === '0' ? 0 : (attr === '1' ? 1 : null);
+    pendingIntent = (key && raw !== null) ? { key, value: 1 - raw } : null;
     offerAudition();
   }
 
