@@ -708,6 +708,83 @@ ids, plus the table fingerprint and read time that backups reference.
 Daniel's own 32 presets are backed up and the seeded demo patches were
 trashed — the library is real data only.
 
+## 1.5.7 SHIPPED (2026-12-05)
+
+**github.com/danielspils/crumar-seven-editor/releases/tag/v1.5.7** — the
+four-tab navigation, the save flow, the boot loader and the On-the-Seven
+freshness work. 183 commits, merged to main with **`--no-ff` though a
+fast-forward was available** (`081f7fc`): the release wants to be one object,
+so `git log --first-parent main` reads one line per release instead of 183,
+and a fast-forward leaves nowhere to record what ships known-unfixed. Tag
+`v1.5.7` is lightweight, matching v1.5.5 and v1.5.6. The release body is
+`docs/release-notes/v1.5.7.md` — Daniel's words, byte-identical to the
+published blog post with the Jekyll front matter stripped. `package.json` and
+`package-lock.json` are the only version pins; everything else derives.
+
+**THE MUTATION RITUAL RAN 10, CAUGHT 7, MISSED 3 — AND THE THREE ARE ACCEPTED,
+NOT FIXED.** Daniel's call, 5 Dec. All three are `app.js`'s backup-progress
+wiring and each survives `npm test` green: the retract decided by `ev.ok`, the
+feed never adding the slot to `backupReached`, and the cap lighting `ev.n`
+instead of `ev.n - 1`. They misdraw the progress picture during a run that
+cancels or skips; nothing they touch is written to the instrument or to disk,
+which is why they ship recorded rather than held. Table, the two extra
+mutations that found the edges of the hole, and the CSS lesson beside them are
+under "MUTATION TESTING IS THE RELEASE RITUAL".
+
+**WHAT WAS VERIFIED, AND HOW — ON THE DOWNLOADED ARTIFACTS, NOT ON THE
+WORKFLOW'S GREEN.** Four green jobs say the build ran. They say nothing about
+what is inside the files.
+
+- **"Is it published" was read from the API** —
+  `api.github.com/repos/.../releases/latest`: tag v1.5.7, draft false,
+  prerelease false, published 19:32:28Z. **NOT the HTML releases page.** On
+  1.5.6 that page served a cached logged-out view naming the PREVIOUS version
+  for about forty minutes after publish, and it was called a real absence
+  twice in one hour. A fresh 200 is not proof of current state.
+- **dmg**: `spctl` accepted, `source=Notarized Developer ID`; `stapler
+  validate` passed. The `.app` inside reports 1.5.7, hardened runtime
+  (CodeDirectory flags `0x10000`), authority chain to Apple Root CA, secure
+  timestamp, TeamIdentifier U3C3294MXK.
+- **Universal**: `lipo -archs` on **all 16 Mach-O files** in the bundle — every
+  one `x86_64 arm64`, zero single-arch. `bin/` and `prebuilds/` are absent, so
+  the `mac.files` exclusions held.
+- **exe**: current message digest == calculated; Subject `CN=Daniel Spils,
+  O=Daniel Spils, L=Seattle`; countersignature from Microsoft Public RSA
+  Timestamping CA 2020. **The certificate is valid Dec 3 – Dec 6 ONLY** —
+  Azure Trusted Signing issues three-day certs, and the countersignature
+  inside that window is what keeps the signature valid after it lapses.
+  Reading "expired" off that cert next week is expected and is not a broken
+  artifact. Chain-to-root could NOT be verified on this Mac: Microsoft's
+  code-signing roots are not in `/etc/ssl/cert.pem`. That is a property of the
+  checking machine, not of the exe — say which.
+- **Feeds**: both name 1.5.7. The zip's sha512 was recomputed from the
+  download and matches `latest-mac.yml` exactly — that is the file the macOS
+  updater actually reads.
+- **Body**: the published body diffed against `git show
+  v1.5.7:docs/release-notes/v1.5.7.md` — identical but for one trailing blank
+  line GitHub appends. 7 em dashes and both `7→11` arrows intact. The workflow
+  reading the file is not the same as the body being right.
+
+**TWO THINGS THE GREEN WOULD NEVER HAVE SHOWN, both checked against previous
+releases before being called findings:**
+
+- **EIGHT assets is this project's steady state, not ten** — dmg, mac zip,
+  exe, three blockmaps, two feeds. 1.5.6, 1.5.5 and 1.5.4 each published eight
+  as well. Written down because the 1.5.7 brief expected ten, and a
+  missing-asset hunt on a sound release was a live possibility.
+- **`latest-mac.yml`'s dmg entry has been stale by 2341 bytes in every release
+  since at least 1.5.4.** `scripts/staple-dmg.js` adds the ticket AFTER
+  electron-builder writes the yml, so the recorded dmg size and sha512 are the
+  pre-staple ones. Structural, not a 1.5.7 regression, and harmless while
+  macOS auto-update reads the top-level `path`/`sha512`, which name the ZIP —
+  and that one matches byte for byte. It bites the day anything verifies the
+  dmg against that hash.
+
+**The updater checks at LAUNCH ONLY**, so testing it means quitting and
+reopening the installed build — a running app never notices a release. Daniel
+was handed that step on publish day; it is the third time that path would have
+run for real.
+
 ## 1.0.0 shipped (2026-08-17)
 
 Public, signed, notarized, auto-updating:
