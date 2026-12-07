@@ -131,17 +131,99 @@ test('with no key in the feed the gate cannot fire', () => {
 });
 
 // ---- 4. THE GUARD THAT DOES NOT DEPEND ON ANYONE REMEMBERING --------------
+//
+// THIS SUITE RUNS ON UBUNTU (release.yml's verify job), AND ONE PART OF THE
+// JOB CANNOT. Reading Electron's declared floor means reading
+// `Electron.app/Contents/Info.plist` with PlistBuddy: a macOS app bundle read
+// by a macOS tool, and the darwin bundle is not in a Linux Electron dist at
+// all. An end-to-end test that called it passed on this desk and took down
+// the 1.5.8 release on the one machine it had to run on (run 47745163470,
+// test 726 — 741 passed, 1 failed, nothing built).
+//
+// So the two halves are tested separately, and the split is along the line of
+// what needs a Mac rather than along what is convenient:
+//
+//   • THE CHAIN — read the feed, map the floor, inject, verify, write, and
+//     gate — is plain text work and is proved HERE, on whatever platform is
+//     running, with the derivation substituted and nothing else touched.
+//   • THE DERIVATION is proved on a Mac, by the test after it, which passes
+//     no substitute at all.
+//
+// A test that skipped on Linux would be a test that never runs anywhere that
+// matters, which is the whole reason this gate exists.
 
-test('it writes the floor into a real feed, end to end', () => {
+function writeFeed() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floor-'));
   fs.writeFileSync(path.join(dir, 'latest-mac.yml'), FEED_1_5_7);
-  floor.updateFloor(dir);
+  return dir;
+}
+
+test('it writes the floor into a real feed, end to end — on any platform', () => {
+  const dir = writeFeed();
+  // '13.0' is what the installed Electron reports, standing in for the read
+  // of it. The MAPPING is not substituted: 22.0.0 comes out of the real
+  // table, which is where the trap lives.
+  const wrote = floor.updateFloor(dir, { readMacFloor: () => '13.0' });
+  assert.strictEqual(wrote, '22.0.0');
+
   const out = fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8');
   const info = parseUpdateInfo(out, 'latest-mac.yml', 'u');
-  // Derived from the Electron actually installed, not asserted as a literal
-  // — the floor moves with the next bump and a literal would rot.
-  const expected = floor.darwinForMacOS(floor.electronMacFloor(REPO));
-  assert.strictEqual(info.minimumSystemVersion, expected);
+  assert.strictEqual(info.minimumSystemVersion, '22.0.0');
+  assert.strictEqual(info.version, '1.5.7', 'and the rest of the feed survived');
+  assert.strictEqual(info.files.length, 2);
+
+  // AND THE FILE IT WROTE ACTUALLY GATES. The old version of this test ended
+  // at the key being present, which is one step short of the claim: the key
+  // is only worth anything if electron-updater refuses the update on reading
+  // it. Driven from the parsed feed, not from a literal.
+  assert.strictEqual(supportedWhenOSIs('21.6.0', info.minimumSystemVersion), false,
+    'the feed this wrote must refuse Monterey');
+  assert.strictEqual(supportedWhenOSIs('22.6.0', info.minimumSystemVersion), true,
+    'and must still offer Ventura the update');
+});
+
+// Named by platform, so a skipped run says WHICH machine could not do it
+// rather than reading as "not applicable". node:test reports it as skipped
+// with this reason attached; `npm test` prints it in the summary.
+const NEEDS_MAC = process.platform === 'darwin'
+  ? false
+  : `the derivation reads a macOS app bundle with PlistBuddy; this is ${process.platform}`;
+
+test('on a Mac the floor comes from the installed Electron, with nothing substituted',
+  { skip: NEEDS_MAC }, () => {
+    const macFloor = floor.electronMacFloor(REPO);
+    assert.match(macFloor, /^\d+(\.\d+)*$/,
+      `Electron's Info.plist gave ${JSON.stringify(macFloor)}, which is not a version`);
+
+    // NO SECOND ARGUMENT. This is the call the npm scripts and the workflow
+    // make, so it is the one that has to work — the injection above would
+    // hide a default that had been removed.
+    const dir = writeFeed();
+    const wrote = floor.updateFloor(dir);
+    assert.strictEqual(wrote, floor.darwinForMacOS(macFloor));
+
+    // One Darwin major below the floor is the machine that must be refused,
+    // whatever the floor currently is — so this follows the next bump instead
+    // of pinning 21.
+    const darwinMajor = Number(wrote.split('.')[0]);
+    const out = fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8');
+    const info = parseUpdateInfo(out, 'latest-mac.yml', 'u');
+    assert.strictEqual(supportedWhenOSIs(`${darwinMajor - 1}.6.0`, info.minimumSystemVersion), false);
+    assert.strictEqual(supportedWhenOSIs(`${darwinMajor}.6.0`, info.minimumSystemVersion), true);
+  });
+
+test('and the derivation it uses by default is the real one', () => {
+  // THE ONE THING LINUX CANNOT CHECK ANY OTHER WAY. On a Mac the test above
+  // proves this by running it; on Linux nothing calls electronMacFloor at
+  // all, so deleting the default would leave every test here green while
+  // `npm run dist:mac` wrote a feed with no floor in it — which is the
+  // original bug, restored by a test that was meant to prevent it.
+  //
+  // Read off the function rather than the file, so it cannot drift with the
+  // file's layout. Mutation-checked in the direction that matters: make
+  // `readMacFloor` a plain parameter and this fails while the rest passes.
+  assert.match(String(floor.updateFloor), /readMacFloor = electronMacFloor/,
+    'updateFloor must still default to deriving the floor from Electron itself');
 });
 
 // ---- 5. AND SOMETHING ACTUALLY CALLS IT ----------------------------------
@@ -195,16 +277,27 @@ test('electron-builder.yml has not quietly taken the job back', () => {
     'a floor here is Info.plist only, and would look like a gate while being none');
 });
 
-test('a built feed for THIS version carries the floor', () => {
+test('a built feed for THIS version carries the floor', (t) => {
   // PRECONDITION, NOT A RESULT: there is only something to check here after a
   // mac build of the current version has run. dist/ holds 1.5.7's feed, built
   // before this hook existed, and checking that would be checking history.
+  //
+  // IT SAYS SO RATHER THAN RETURNING QUIETLY. This test passed on CI, where
+  // there is no dist/ at all — so it sat in the green count next to the one
+  // that failed, claiming a build had been checked. A skip with its reason is
+  // the difference between "nothing to check" and "checked".
   const feed = path.join(REPO, 'dist', 'latest-mac.yml');
-  if (!fs.existsSync(feed)) return;
+  if (!fs.existsSync(feed)) {
+    t.skip('no dist/latest-mac.yml here — nothing has been built to check');
+    return;
+  }
   const text = fs.readFileSync(feed, 'utf8');
   const info = parseUpdateInfo(text, 'latest-mac.yml', 'u');
   const version = require('../package.json').version;
-  if (info.version !== version) return;   // a feed from an older build
+  if (info.version !== version) {
+    t.skip(`dist/latest-mac.yml is ${info.version}, not this build's ${version}`);
+    return;
+  }
   assert.ok(info.minimumSystemVersion,
     `dist/latest-mac.yml is for ${version} and carries no minimumSystemVersion — `
     + 'the injection step did not run, and this build would offer itself to Monterey');

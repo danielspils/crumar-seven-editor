@@ -92,6 +92,13 @@ function darwinForMacOS(macosVersion) {
 
 // Electron's OWN declaration, so this tracks the dependency rather than a
 // note in a file. 45.6.1 reports 13.0.
+//
+// macOS ONLY, in both halves: the path is an app bundle that exists only in
+// the darwin Electron dist, and PlistBuddy is a macOS tool. On ubuntu the
+// existsSync below is what fires — the missing bundle, not a missing
+// PlistBuddy — and that is the shape of CI's own failure on run 47745163470.
+// It is also why this is injectable at `updateFloor` rather than guarded
+// here: a Mac that cannot read this really is broken, and must say so.
 function electronMacFloor(repoRoot) {
   const plist = path.join(
     repoRoot, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'Info.plist'
@@ -134,7 +141,21 @@ function verifyFloor(ymlText, expected) {
   return parsed;
 }
 
-function updateFloor(outDir) {
+// `readMacFloor` IS INJECTABLE FOR ONE REASON: the derivation is the only
+// part of this file that needs a Mac, and the test suite runs on ubuntu.
+// Reading Electron's floor means reading `Electron.app/Contents/Info.plist`
+// with PlistBuddy — a macOS app bundle, read by a macOS tool — and on Linux
+// `node_modules/electron/dist` has no bundle at all. Everything else here
+// (inject, verify, write) is plain text work that any platform can prove, so
+// `test/update-floor.test.js` substitutes the derivation and drives the rest
+// end to end, and runs it undisturbed on a Mac.
+//
+// The APP_TAG lesson applies, the same way it does to telemetry's `packaged`:
+// on a Mac the default and an injection agree, so the Mac test deliberately
+// passes NOTHING, and a third test reads the default off this function —
+// delete it and Linux would stay green while `npm run dist:mac` wrote no
+// floor at all.
+function updateFloor(outDir, { readMacFloor = electronMacFloor } = {}) {
   const repoRoot = path.join(__dirname, '..');
   const dir = outDir || path.join(repoRoot, 'dist');
   const feed = path.join(dir, 'latest-mac.yml');
@@ -144,7 +165,7 @@ function updateFloor(outDir) {
     return null;
   }
 
-  const macFloor = electronMacFloor(repoRoot);
+  const macFloor = readMacFloor(repoRoot);
   const darwinFloor = darwinForMacOS(macFloor);
   const before = fs.readFileSync(feed, 'utf8');
   const after = injectFloor(before, darwinFloor);
