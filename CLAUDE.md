@@ -394,10 +394,98 @@ patches"). Dev note: Electron must be ≥ a
 current major — macOS XProtect flags outdated Electron binaries as malware and
 trashes them (this bit us on v31; fixed on v43).
 
-**ON 43.8.13 SINCE 29 Nov 2026**, from 43.2.0 — six patch releases inside the
+**ON 45.6.1 SINCE 6 Dec 2026** (`f9fd53e`), from 43.8.13 — two majors, ahead
+of the 43 line's end of life on **5 Jan 2027**. `package.json` and
+`package-lock.json` are still the only Electron pins. The lockfile also moved
+`node-abi` 4.33.0 -> 4.43.0, which **this repo does not name**: it is a
+transitive of `@electron/rebuild`'s `^4.2.0`, and it is where the rebuild step
+looks up a target's ABI, so bumping to a release it has never heard of pulls a
+newer one along.
+
+**THE ONE CONSEQUENCE A USER CAN NOTICE: macOS 12 IS GONE.** Electron 44
+dropped it, so 45 will not run on Monterey — and **nothing in this repo
+declares a minimum**: no `minimumSystemVersion` in `electron-builder.yml`, no
+`LSMinimumSystemVersion` anywhere, checked rather than assumed. A Monterey
+user updates and the app stops opening with nothing on screen saying why.
+**STILL OPEN**, as a decision about the installer and the update feed; it was
+deliberately not settled inside a dependency bump.
+
+**THE N-API ARGUMENT HELD A SECOND TIME**, across two majors this time. No
+rebuild of `@julusian/midi` was needed, for the reason spelled out in the
+superseded 43.8.13 entry further down.
+Checked rather than trusted, against the instrument, FW 1.37: `state:
+connected`, firmware `CRUMAR Seven v.1.37 Build date: Thu May 12 15:43:17
+2022`, 27 sounds; `readBuffer` ok with 110 parameters and **20 distinct
+values** — distinctness asserted on purpose, because a dead bridge answering 0
+for everything would satisfy "it returned"; `setParam(veq_trb, 20)` echoed 20
+and read back 20. The fourth direction, a knob reaching the app, is the entry
+immediately below.
+
+Full suite with the Seven attached: **85 passed, 5 failed, 10 skipped**, and
+not one failure was the bump. Three of the four `-304` deaths PASS alone
+(`boot-status-late`, `header-baselines`, `stack-turn-corridor`), and
+`engine-art-slot` SKIPS alone on a precondition it cannot reach on this
+machine (`5c31cf6`). The fifth is `slot-row-measure`, the known red by
+Daniel's decision. **So `-304` is unchanged across 43.2.0, 43.8.13 and
+45.6.1** — three bumps have now neither caused nor cured it.
+
+Packaging: `npm run dist:mac:unsigned` completed, and the ARTIFACT was read
+rather than the build's exit code trusted — `Electron Framework.framework`
+inside the bundle reports `CFBundleVersion 45.6.1` — and the built app
+launches.
+
+### THE UNSOLICITED CC PATH IS CONFIRMED UNDER 45 (6 Dec 2026)
+
+`f9fd53e`'s body says this check is owed. That was true when it was written,
+and it is owed no longer.
+
+**WHAT DANIEL ACTUALLY DID, in his own words: "I pressed the knob first to
+turn it on", then swept Treble fully down and back up** (CC 13) on the
+attached unit. The app's `veq_trb` moved **64 -> 37** with the app having sent
+nothing — no `0x20`, no recall, nothing it could be echoing back at itself. So
+three things hold under 45: an unsolicited CC arrives, `_handleNonSysex`
+routes it, and the app's copy follows the **INSTRUMENT** rather than what the
+app last sent. The change also registered as unsaved work
+(`.audition-bar.is-live`), which is the half that stops a patch being saved
+while quietly disagreeing with the Seven it came from.
+
+**THE PRESS IS RECORDED BECAUSE IT WAS DONE, NOT BECAUSE IT IS UNDERSTOOD.**
+Whether the press was NECESSARY for the knob to transmit is **not
+established** — this run cannot distinguish "the press armed the encoder" from
+"the press was incidental and the sweep alone would have done it", because
+only one gesture was performed and only one result came back. Nothing here
+should be read as a device fact about pressing. It matters only because the
+instruction in `hands-on-panel-cc-follow` tells the next person to sweep and
+says nothing about a press, and the 18 Nov attempt failed at 64 -> 64 with the
+knob genuinely turned. If a future pass sweeps without pressing and sees
+nothing, press and sweep again before concluding anything about the app — and
+if that settles it, record the answer in `docs/DEVICE.md` where device facts
+live, not here.
+
+**37 IS MID-SWEEP, NOT THE RESTING VALUE.** The probe fires on the FIRST
+change, so that is where the knob was when the first CC landed on the way
+down, not where it finished. It is evidence the path works, not a reading of
+the knob's position.
+
+**WHY IT TOOK THREE ATTEMPTS, AND THE LESSON IS ABOUT THE HANDOFF RATHER THAN
+THE APP.** `hands-on-panel-cc-follow` asks through `waitForHuman`, which opens
+its 180-second window the moment the scenario reaches it — while `ui.note()`
+reaches the terminal only AFTER the app exits. So the first two runs asked for
+a knob turn in a message that could not arrive until the window for turning it
+had already closed, and both skipped having asked nobody. The probe that
+closed this waits on **the value** for ten minutes with no signal step at all,
+and announces itself through `dev:prompt`, which prints immediately — note
+that `dev:prompt` is gated on `SEVEN_UI_SIGNAL` being set, so that variable is
+set for such a run even when nothing waits on a signal. **A request that
+cannot be read while it is still true is not a request.**
+
+~~**ON 43.8.13 SINCE 29 Nov 2026**~~ — **SUPERSEDED by 45.6.1 above, 6 Dec
+2026.** Kept for the lockfile measurement under it, which outlived the claim.
+From 43.2.0 — six patch releases inside the
 same major, security and stability only, no API change. The 43 line reaches
-end of life on **5 Jan 2027**, so the Electron 45 migration is its own job
-after the release and is not this. `package.json` keeps the caret
+end of life on **5 Jan 2027**, and the Electron 45 migration this entry called
+"its own job after the release" is that release's successor, `f9fd53e`.
+`package.json` kept the caret
 (`^43.8.13`); **the stale thing was the LOCKFILE**, which pinned 43.2.0 while
 the caret already permitted the newer patch — so Daniel's desk and a clean
 clone could build against different Electrons, which is how a bug nobody can
