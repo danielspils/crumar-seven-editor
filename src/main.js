@@ -969,6 +969,49 @@ function forwardMidiEvents() {
   });
 }
 
+// HELP ▸ ABOUT, ON EVERY PLATFORM — because `role: 'about'` is not one.
+//
+// That role exists only inside the macOS app menu, and the app menu is itself
+// behind a darwin check below. So on Windows there was no About anywhere, and
+// therefore NO VERSION NUMBER ANYWHERE IN THE APP: nothing in the UI says
+// which build you are running. Chris May hit exactly this on JP Patches
+// testing on Windows 11 — he could not find the version before upgrading —
+// and Daniel hit it independently. 7/11 had the identical hole.
+//
+// IT PASSES AN EXPLICIT `title:` AND THAT IS NOT DECORATION. Without one,
+// Windows paints the dialog's title bar from the app's name, which in a dev
+// run is package.json's `name` — the lowercase slug "crumar-seven-editor".
+// The fix is the title here, NEVER renaming the app: the name derives the
+// userData path, and migrateLegacyLibrary() below already carries a one-time
+// move from the old "Crumar Seven Editor" folder. Renaming it again orphans
+// every user's library.
+//
+// WHAT IT REPORTS is what somebody about to file a bug needs and nothing
+// else: the name, the version, and the Electron and Chrome it is running on.
+// This release changes Electron, which is precisely when that pair earns its
+// place. No logo, no credits, no links — Help already carries Report an Issue
+// and Support this app.
+//
+// app.getVersion() rather than reading package.json, matching the four other
+// places that ask the same question (CLAUDE.md: a recorded fact must not
+// stand in for current state).
+const APP_TITLE = 'This Seven Goes to Eleven';
+
+function showAbout(win) {
+  const options = {
+    type: 'info',
+    title: `About ${APP_TITLE}`,
+    message: APP_TITLE,
+    detail: `Version ${app.getVersion()}\n`
+      + `Electron ${process.versions.electron} · Chrome ${process.versions.chrome}`,
+    buttons: ['OK'],
+  };
+  // Parented so it arrives as a sheet on the window, except when the menu is
+  // live with no window — which on macOS it can be.
+  if (win && !win.isDestroyed()) dialog.showMessageBox(win, options);
+  else dialog.showMessageBox(options);
+}
+
 // View menu: display-only toggles routed to the renderer. Expand/collapse and
 // raw-value visibility are view state — never written to patch data.
 function buildMenu(win) {
@@ -1020,6 +1063,13 @@ function buildMenu(win) {
     {
       role: 'help',
       submenu: [
+        // FIRST, not last. Windows convention puts About at the bottom of
+        // Help, but the bug this fixes is somebody hunting for a version
+        // number and not finding one — so it goes where a hunt starts. On
+        // macOS it is the second door: the app menu's own About stays exactly
+        // as it was, and a Mac user who looks in Help now finds it there too.
+        { label: `About ${APP_TITLE}`, click: () => showAbout(win) },
+        { type: 'separator' },
         // The only update path that reports anything. Everything automatic is
         // silent, including its failures.
         { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
