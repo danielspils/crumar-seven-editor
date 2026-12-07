@@ -94,6 +94,15 @@ def main():
     # The 1024 master, which is also what the DMG background and any future
     # store listing would use.
     jobs.append({'svg': FULL, 'size': 1024, 'out': 'build/icon.png'})
+    # THE ONE RASTER OF THE MARK THAT SHIPS INSIDE THE APP. Everything above
+    # lands in build/, which is `buildResources` and is NOT in
+    # electron-builder.yml's `files` — so nothing under it exists at runtime
+    # and a path into it would work in dev and be missing in the built app.
+    # assets/ IS packaged, and Help > About reads this one. It is generated
+    # here, from the same drawing as the containers, rather than copied in by
+    # hand: a second raster that nothing regenerates goes stale the first time
+    # the icon is redrawn, and the icon was last redrawn yesterday.
+    jobs.append({'svg': FULL, 'size': 256, 'out': 'assets/about-icon.png'})
 
     jobs_file = os.path.join(WORK, 'jobs.json')
     open(jobs_file, 'w').write(json.dumps(jobs))
@@ -111,6 +120,8 @@ def main():
     for f in ('icon.icns', 'icon.ico', 'icon.png'):
         p = os.path.join(BUILD, f)
         print(f'  {f}: {os.path.getsize(p):,} bytes')
+    about = os.path.join(ROOT, 'assets', 'about-icon.png')
+    print(f'  assets/about-icon.png: {os.path.getsize(about):,} bytes')
 
 
 if __name__ == '__main__':
