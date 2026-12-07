@@ -76,6 +76,48 @@ test('with no mail client, the setlist goes to the clipboard instead', async () 
   assert.strictEqual(clipped, text, 'and what they got is the whole setlist');
 });
 
+// BOTH DOORS SHUT. Electron 44 made clipboard.writeText() asynchronous, so the
+// fallback can now reject — and when it does, the mail client failed AND the
+// clipboard failed, which means the player is holding nothing at all.
+//
+// This used to be reported as { ok: true, via: 'clipboard' }, because the write
+// was fire-and-forget and its rejection went nowhere. That is the single worst
+// sentence available here: somebody with no mail app is told the setlist is on
+// their clipboard, and they paste nothing.
+test('when the mail client AND the clipboard both fail, it says so', async () => {
+  const r = await mailSetlist({
+    subject: SETLIST.name,
+    body: formatSetlist(SETLIST, WHEN),
+    openExternal: () => Promise.reject(new Error('no application knows how to open mailto:')),
+    writeClipboard: () => Promise.reject(new Error('the clipboard refused')),
+  });
+  assert.strictEqual(r.ok, false, 'this is NOT a flavour of success');
+  assert.strictEqual(r.via, 'none', 'and the caller can tell the player got nothing');
+  assert.match(r.error, /clipboard refused/, 'it carries why the clipboard failed');
+  assert.match(r.mailError, /mailto/, 'and why the mail client failed, which is the first door');
+});
+
+// The write is awaited now, so a double that returns a promise has to be
+// handled as one. Without the await this passes anyway — which is why the
+// test above, where the promise REJECTS, is the one that pins the behaviour.
+test('an asynchronous clipboard write is waited for, not fired and forgotten', async () => {
+  const text = formatSetlist(SETLIST, WHEN);
+  let clipped = null;
+  let settled = false;
+  const r = await mailSetlist({
+    subject: SETLIST.name,
+    body: text,
+    openExternal: () => Promise.reject(new Error('no application knows how to open mailto:')),
+    writeClipboard: (t) => new Promise((resolve) => setTimeout(() => {
+      clipped = t; settled = true; resolve();
+    }, 10)),
+  });
+  assert.strictEqual(settled, true, 'the write had finished before the answer came back');
+  assert.strictEqual(clipped, text, 'and the whole setlist went to the clipboard');
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.via, 'clipboard');
+});
+
 test('with a mail client, nothing touches the clipboard', async () => {
   let clipped = null;
   let opened = null;

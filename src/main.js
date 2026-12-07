@@ -182,9 +182,24 @@ function registerLibraryIpc() {
   // rows show and sends those; the formatting is src/setlist-text.js, which is
   // pure and tested, and the CLOCK IS READ HERE and passed in, so the
   // formatter has nothing to stub.
-  ipcMain.handle('setlist:copyText', (_e, { name, slots, bank }) => {
+  // THE WRITE IS AWAITED, AND A FAILURE REFUSES (2026-12-06). Electron 44
+  // rearchitected the clipboard module: writeText() returns a Promise now
+  // rather than writing synchronously. This handler ignored it and returned
+  // { ok: true } regardless, so a rejection was swallowed and the app said it
+  // had copied the setlist when it had not. The text does land — measured on
+  // the running 45.6.1 binary — so nothing was broken; what was wrong was the
+  // REPORTING, which is the half a player can act on.
+  //
+  // This either copies or it does not, which is the throwing case in
+  // CLAUDE.md's convention, so a refusal goes back as { ok: false } and the
+  // preload seam turns it into an exception the caller cannot ignore.
+  ipcMain.handle('setlist:copyText', async (_e, { name, slots, bank }) => {
     const text = formatSetlist({ name, slots, bank }, new Date());
-    clipboard.writeText(text);
+    try {
+      await clipboard.writeText(text);
+    } catch (err) {
+      return { ok: false, error: `The setlist could not be put on the clipboard: ${(err && err.message) || err}` };
+    }
     return { ok: true, text };
   });
   // The same text, handed to whatever mail client the person already uses,

@@ -44,3 +44,32 @@ test('a cancellation is not a refusal', () => {
 test('a refusal with no message still throws, with a code', () => {
   assert.throws(() => throwIfRefused({ ok: false }), (err) => err.code === 'REFUSED');
 });
+
+// ---- setlist:copyText --------------------------------------------------
+//
+// THE EXACT TWO SHAPES THAT HANDLER ANSWERS WITH, pinned here because the
+// handler itself lives in main.js and cannot be required — it pulls in
+// Electron. test/source-wiring.test.js asserts that main.js really produces
+// these two shapes and that preload really routes them through this seam;
+// this asserts what the seam then DOES with them, which is the half that
+// decides whether the renderer can ignore a failure by accident.
+//
+// Electron 44 made clipboard.writeText() asynchronous and the handler ignored
+// the promise, so a rejection was swallowed and { ok: true } went back
+// regardless. The point of the refusal shape is that no caller can proceed
+// on it quietly.
+test('a clipboard refusal from setlist:copyText becomes an exception', () => {
+  assert.throws(
+    () => throwIfRefused(
+      { ok: false, error: 'The setlist could not be put on the clipboard: the clipboard refused' },
+      'CLIPBOARD_REFUSED'
+    ),
+    (err) => err.code === 'CLIPBOARD_REFUSED' && /could not be put on the clipboard/.test(err.message),
+    'the renderer must not be able to toast "Setlist copied" after this'
+  );
+});
+
+test('and a successful copy passes through with its text intact', () => {
+  const copied = { ok: true, text: 'BANK 2\n1. Tine Piano\n' };
+  assert.strictEqual(throwIfRefused(copied, 'CLIPBOARD_REFUSED'), copied);
+});

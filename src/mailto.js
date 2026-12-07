@@ -48,14 +48,37 @@ function buildMailto({ subject, body }) {
 // SUCCEEDED, they just succeeded differently, so the caller is choosing a
 // sentence rather than handling a failure. (The throwing convention in
 // CLAUDE.md is for calls that either do the thing or do not.)
+//
+// BUT THERE IS A THIRD OUTCOME AND IT IS NOT A FLAVOUR OF SUCCESS. The
+// clipboard write is awaited since Electron 44 made it asynchronous, and it
+// can reject. When it does, the mail client failed AND the fallback failed:
+// the player is holding nothing at all. That used to return
+// { ok: true, via: 'clipboard' } — the worst available answer, because it
+// tells somebody with no mail app that their setlist is on the clipboard and
+// they then paste nothing. It answers { ok: false, via: 'none' } now, and
+// carries BOTH reasons: which door was tried first is the useful half when
+// neither opened.
 async function mailSetlist({ subject, body, openExternal, writeClipboard }) {
   const url = buildMailto({ subject, body });
   try {
     await openExternal(url);
     return { ok: true, via: 'mail' };
-  } catch (err) {
-    writeClipboard(body);
-    return { ok: true, via: 'clipboard', error: String((err && err.message) || err) };
+  } catch (mailErr) {
+    const mailError = String((mailErr && mailErr.message) || mailErr);
+    try {
+      // Awaited so a rejecting write is caught rather than becoming an
+      // unhandled rejection nobody sees. The double in the tests can reject,
+      // which is the only way this branch is reachable without Electron.
+      await writeClipboard(body);
+    } catch (clipErr) {
+      return {
+        ok: false,
+        via: 'none',
+        error: String((clipErr && clipErr.message) || clipErr),
+        mailError,
+      };
+    }
+    return { ok: true, via: 'clipboard', error: mailError };
   }
 }
 

@@ -1603,3 +1603,87 @@ test('the nav reveal and the loader hide are in the same synchronous block', () 
   assert.doesNotMatch(between, /await|setTimeout|requestAnimationFrame/,
     'with nothing between them that could yield a frame');
 });
+
+// ---- The clipboard write is awaited ---------------------------------------
+//
+// WHY THIS IS READ AS TEXT. The handler is an ipcMain.handle callback inside
+// main.js, which cannot be required — it pulls in Electron. There is no seam
+// to inject a clipboard double through, the way mailto.js has one, so no
+// behavioural test in this repo can reach it. test/ipc-result.test.js pins
+// what the SEAM does with the two shapes below; this pins that main.js
+// really produces them.
+//
+// What it guards: Electron 44 rearchitected the clipboard module and
+// clipboard.writeText() returns a Promise now. This handler called it and
+// returned { ok: true, text } on the next line regardless, so a rejection was
+// swallowed and the app reported a copy that had not happened. Measured on
+// the running 45.6.1 binary, the text DOES land — so this is about the
+// reporting, which is the half a player acts on.
+test('setlist:copyText awaits the clipboard write and refuses when it fails', () => {
+  const src = code(read('main.js'));
+  const handler = /ipcMain\.handle\('setlist:copyText',([\s\S]*?)\n  \}\);/.exec(src);
+  assert.ok(handler, 'the setlist:copyText handler is still recognisable');
+  const body = handler[1];
+
+  assert.match(body, /async\s*\(/, 'the handler is async, or it cannot await anything');
+  assert.match(body, /await\s+clipboard\.writeText\(/,
+    'the write is AWAITED — fire-and-forget is the bug this replaced');
+  assert.match(body, /catch/, 'and a rejection is caught rather than left unhandled');
+  assert.match(body, /ok:\s*false/,
+    'a failed write answers with a refusal, not with { ok: true }');
+
+  // THE ORDER IS THE WHOLE POINT. The success answer must come after the
+  // await, not beside it: returning { ok: true } before the write settles is
+  // precisely what reported a copy that had not happened.
+  const awaited = body.indexOf('await clipboard.writeText(');
+  const claimsOk = body.indexOf('ok: true');
+  assert.ok(awaited >= 0 && claimsOk > awaited,
+    'and it only claims success after the write has settled');
+});
+
+test('preload routes copyText through the refusal seam', () => {
+  const src = code(read('preload.js'));
+  const line = /copyText:([\s\S]*?)\),\n/.exec(src);
+  assert.ok(line, 'setlists.copyText is still there');
+  assert.match(line[1], /throwIfRefused/,
+    'a refusal becomes an exception rather than a truthy { ok: false }');
+  assert.match(line[1], /await\s+ipcRenderer\.invoke/,
+    'and the result is awaited first — throwIfRefused on a pending Promise '
+    + 'checks .ok on the Promise itself and never fires');
+});
+
+// AND THE REFUSAL HAS TO PRODUCE A SENTENCE. A throw out of a click handler is
+// silent: the toast simply never runs and the click looks like it did nothing,
+// which is the failure the throw was introduced to stop, one floor up.
+test('the renderer says something when a copy is refused', () => {
+  const src = code(read('app.js'));
+  const fn = /async copySetlist\(([\s\S]*?)\n      \},/.exec(src);
+  assert.ok(fn, 'copySetlist is still recognisable');
+  assert.match(fn[1], /catch\s*\(/, 'the refusal is caught');
+  assert.match(fn[1], /toast\(/, 'and turned into something on screen');
+});
+
+// AND THE SENTENCE IS A SENTENCE, not the OS's error text. Daniel's call,
+// 6 Dec 2026: `toast(err.message)` puts "NSPasteboard write failed" in front
+// of a player whose only move is to try again. Without this the decision is a
+// comment, and the next person to touch the handler has nothing telling them
+// the raw message was considered and rejected.
+test('a refused copy is reported in words, with the cause sent to the console', () => {
+  const src = code(read('app.js'));
+  const fn = /async copySetlist\(([\s\S]*?)\n      \},/.exec(src);
+  assert.ok(fn, 'copySetlist is still recognisable');
+  assert.doesNotMatch(fn[1], /toast\(\s*(err|String\(err)/,
+    'the toast is written for a person, not piped from the error');
+  assert.match(fn[1], /console\.(error|warn|log)\([^)]*err/,
+    'and the real cause still reaches the console, where it is useful');
+});
+
+test('the renderer distinguishes "neither door opened" from "copied instead"', () => {
+  const src = code(read('app.js'));
+  const fn = /async emailSetlist\(([\s\S]*?)\n      \},/.exec(src);
+  assert.ok(fn, 'emailSetlist is still recognisable');
+  assert.match(fn[1], /ok\s*===\s*false/,
+    'the both-failed outcome is tested for, rather than falling through to '
+    + '"setlist copied instead" — the one sentence that sends somebody to '
+    + 'paste nothing');
+});

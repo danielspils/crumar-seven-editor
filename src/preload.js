@@ -324,7 +324,13 @@ contextBridge.exposeInMainWorld('sevenAPI', {
     // Plain text on the clipboard, for pasting into whatever the player reads
     // on stage. `slots` is eight display names (or nulls) — the view resolves
     // them, because it is what knows what each row says.
-    copyText: (name, slots, bank) => ipcRenderer.invoke('setlist:copyText', { name, slots, bank }),
+    // Throws when the clipboard refuses, rather than handing back a truthy
+    // { ok: false } that reads as success — the same shape library.rename
+    // goes through, and for the same reason.
+    copyText: async (name, slots, bank) => throwIfRefused(
+      await ipcRenderer.invoke('setlist:copyText', { name, slots, bank }),
+      'CLIPBOARD_REFUSED'
+    ),
     // Opens the default mail client with the message composed and no
     // recipient. Answers { ok: true, via: 'mail' | 'clipboard' } — BOTH are
     // successes, so this is not the throwing convention: the caller is picking

@@ -3448,16 +3448,45 @@
       // same idea — this setlist, somewhere else — and the clipboard is the
       // whole of it: whatever the player already uses to read things on stage
       // is a better destination than anything this app could build.
+      // A REFUSAL THAT PRODUCES NO SENTENCE IS THE SAME BUG ONE FLOOR UP. The
+      // seam throws now when the clipboard write fails, and a throw out of a
+      // click handler is silent — the toast below would simply never run and
+      // the click would look like it did nothing, which is exactly the
+      // failure the throw was introduced to stop.
+      //
+      // AND THE SENTENCE IS NOT THE ERROR (Daniel's call, 6 Dec 2026). This
+      // toasted `err.message`, which is whatever the OS clipboard said —
+      // "NSPasteboard write failed" or worse — developer text in a player's
+      // face, and the one thing they can do about it is try again, which the
+      // raw string does not tell them. The cause is not lost: the refusal
+      // still carries it across the seam through ipc-result, and it goes to
+      // the console where it is useful to whoever is debugging. It just
+      // stops being the sentence.
       async copySetlist(name, slots, bank) {
-        await window.sevenAPI.setlists.copyText(name, slots, bank);
+        try {
+          await window.sevenAPI.setlists.copyText(name, slots, bank);
+        } catch (err) {
+          console.error('[setlist] the clipboard refused the copy:', err);
+          toast('Couldn’t copy the setlist');
+          return;
+        }
         toast('Setlist copied');
       },
       // Hands the setlist to the mail client with no recipient. If there is no
       // mail client the click would do nothing visible, so the setlist goes to
       // the clipboard instead and the toast says which of the two happened —
       // either way you are holding it.
+      //
+      // EXCEPT WHEN YOU ARE NOT. Both doors can shut: no mail client and a
+      // clipboard that refused. That case used to be reported as "copied
+      // instead", which is the one sentence that sends somebody to paste
+      // nothing, so it gets its own.
       async emailSetlist(name, slots, bank) {
         const r = await window.sevenAPI.setlists.email(name, slots, bank);
+        if (r && r.ok === false) {
+          toast('Couldn’t open a mail app or copy the setlist');
+          return;
+        }
         toast(r && r.via === 'clipboard'
           ? 'No mail app — setlist copied instead'
           : 'Setlist ready to send');
