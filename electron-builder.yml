@@ -19,6 +19,16 @@ directories:
 # Notarizes and staples the DMG itself, then asks Gatekeeper whether it took.
 # electron-builder does the .app and stops there, which is how v1.0.0 shipped
 # with a perfect app inside a disk image macOS refused to open.
+#
+# THE macOS UPDATE FLOOR IS NOT DONE HERE, AND IT WAS TRIED. latest-mac.yml
+# needs a `minimumSystemVersion` so a Monterey Mac is never offered a build it
+# cannot open, and this hook is the obvious place for it — but the hook runs
+# INSIDE packager.build().then(...) while PublishManager writes the update info
+# afterwards, in executeFinally (app-builder-lib/out/index.js:57-82). A hook
+# that writes the feed is overwritten by the build that called it. Measured: the
+# hook logged success and the artifact came back with no key. So the floor is
+# injected by `scripts/update-floor.js` as a step AFTER electron-builder exits
+# — in the dist:mac npm scripts and in the release workflow's mac job.
 afterAllArtifactBuild: scripts/staple-dmg.js
 
 # DERIVED, NOT GUESSED. Every entry is something the running app reads off

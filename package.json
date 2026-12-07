@@ -17,8 +17,8 @@
     "test": "npm run lint && node --test --test-timeout=30000 \"test/*.test.js\"",
     "test:ui": "node test/ui/run.js",
     "rebuild": "electron-rebuild -f -m . -o @julusian/midi",
-    "dist:mac": "npm run rebuild && electron-builder --mac --universal",
-    "dist:mac:unsigned": "npm run rebuild && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --universal -c.mac.notarize=false --publish never",
+    "dist:mac": "npm run rebuild && electron-builder --mac --universal && node scripts/update-floor.js dist",
+    "dist:mac:unsigned": "npm run rebuild && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --universal -c.mac.notarize=false --publish never && node scripts/update-floor.js dist",
     "dist:win": "npm run rebuild && electron-builder --win --x64",
     "lint": "eslint src test tools scripts fixtures"
   },

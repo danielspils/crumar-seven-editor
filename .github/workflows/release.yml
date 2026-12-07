@@ -117,6 +117,22 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx electron-builder --mac --universal --publish never
+      # THE macOS FLOOR GOES IN AFTER THE BUILD AND BEFORE ANYTHING UPLOADS.
+      # Electron 44 dropped macOS 12, so this build will not open on Monterey
+      # — and electron-updater only refuses an update it cannot run if the FEED
+      # says so (`minimumSystemVersion`, compared against os.release(), which
+      # on macOS is the DARWIN version). Without this step a Monterey user is
+      # offered 1.5.8, downloads it over a working copy, and gets an app that
+      # will not launch with nothing on screen saying why.
+      #
+      # NOT an electron-builder hook: the feed is written after every hook has
+      # run, so a hook's write is overwritten. The measurement is in
+      # scripts/update-floor.js's own header.
+      #
+      # It FAILS the job if it cannot derive or verify the floor. A feed
+      # published without the key looks exactly like a correct one.
+      - name: The update feed carries the macOS floor
+        run: node scripts/update-floor.js dist
       - uses: actions/upload-artifact@v6
         with:
           name: mac
