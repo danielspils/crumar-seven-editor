@@ -133,12 +133,19 @@ test('with no key in the feed the gate cannot fire', () => {
 // ---- 4. THE GUARD THAT DOES NOT DEPEND ON ANYONE REMEMBERING --------------
 //
 // THIS SUITE RUNS ON UBUNTU (release.yml's verify job), AND ONE PART OF THE
-// JOB CANNOT. Reading Electron's declared floor means reading
-// `Electron.app/Contents/Info.plist` with PlistBuddy: a macOS app bundle read
-// by a macOS tool, and the darwin bundle is not in a Linux Electron dist at
-// all. An end-to-end test that called it passed on this desk and took down
-// the 1.5.8 release on the one machine it had to run on (run 47745163470,
-// test 726 — 741 passed, 1 failed, nothing built).
+// JOB CANNOT. Reading the declared floor means reading an app bundle's
+// `Contents/Info.plist` with PlistBuddy: a macOS layout read by a macOS tool.
+// An end-to-end test that called it passed on this desk and took down the
+// 1.5.8 release on the one machine it had to run on (run 47745163470, test
+// 726 — 741 passed, 1 failed, nothing built).
+//
+// THE SOURCE HAS SINCE MOVED, and the split survived it unchanged, which is
+// the argument for the split. It read the `electron` dev dependency's own
+// bundle; it now reads the app electron-builder just built, because `npm ci`
+// can leave `node_modules/electron` with no `dist/` at all (run 47763722961,
+// where the BUILD was fine — electron-builder caches its own Electron — and
+// this step was the only thing that looked). Same platform problem, same
+// seam, different file on the other side of it.
 //
 // So the two halves are tested separately, and the split is along the line of
 // what needs a Mac rather than along what is convenient:
@@ -182,39 +189,81 @@ test('it writes the floor into a real feed, end to end — on any platform', () 
     'and must still offer Ventura the update');
 });
 
+// A dist-shaped directory: the feed, and a bundle where electron-builder
+// leaves one. Not a fixture standing in for the read — PlistBuddy really
+// parses this plist, and builtAppBundles really has to find it.
+function writeBuiltApp(dir, { name = 'Floor Test', at = 'mac-universal', floorVersion = '13.0' } = {}) {
+  const app = path.join(dir, at, `${name}.app`, 'Contents');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'Info.plist'), [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+      + '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><dict>',
+    `  <key>CFBundleName</key><string>${name}</string>`,
+    ...(floorVersion === null ? []
+      : [`  <key>LSMinimumSystemVersion</key><string>${floorVersion}</string>`]),
+    '</dict></plist>', '',
+  ].join('\n'));
+  return path.join(dir, at, `${name}.app`);
+}
+
 // Named by platform, so a skipped run says WHICH machine could not do it
 // rather than reading as "not applicable". node:test reports it as skipped
 // with this reason attached; `npm test` prints it in the summary.
 const NEEDS_MAC = process.platform === 'darwin'
   ? false
-  : `the derivation reads a macOS app bundle with PlistBuddy; this is ${process.platform}`;
+  : `reading an app bundle's Info.plist needs PlistBuddy; this is ${process.platform}`;
 
-test('on a Mac the floor comes from the installed Electron, with nothing substituted',
+test('on a Mac the floor comes from the built app, with nothing substituted',
   { skip: NEEDS_MAC }, () => {
-    const macFloor = floor.electronMacFloor(REPO);
-    assert.match(macFloor, /^\d+(\.\d+)*$/,
-      `Electron's Info.plist gave ${JSON.stringify(macFloor)}, which is not a version`);
-
     // NO SECOND ARGUMENT. This is the call the npm scripts and the workflow
     // make, so it is the one that has to work — the injection above would
     // hide a default that had been removed.
     const dir = writeFeed();
+    writeBuiltApp(dir);
     const wrote = floor.updateFloor(dir);
-    assert.strictEqual(wrote, floor.darwinForMacOS(macFloor));
+    assert.strictEqual(wrote, '22.0.0',
+      'macOS 13.0 in the bundle must become Darwin 22.0.0 in the feed');
 
-    // One Darwin major below the floor is the machine that must be refused,
-    // whatever the floor currently is — so this follows the next bump instead
-    // of pinning 21.
-    const darwinMajor = Number(wrote.split('.')[0]);
     const out = fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8');
     const info = parseUpdateInfo(out, 'latest-mac.yml', 'u');
-    assert.strictEqual(supportedWhenOSIs(`${darwinMajor - 1}.6.0`, info.minimumSystemVersion), false);
-    assert.strictEqual(supportedWhenOSIs(`${darwinMajor}.6.0`, info.minimumSystemVersion), true);
+    assert.strictEqual(supportedWhenOSIs('21.6.0', info.minimumSystemVersion), false);
+    assert.strictEqual(supportedWhenOSIs('22.6.0', info.minimumSystemVersion), true);
   });
+
+test('A MISSING BUNDLE IS A FAILURE, NOT A SKIP', () => {
+  // THE WHOLE REASON THE SOURCE MOVED. The old source — the `electron` dev
+  // dependency's own Info.plist — was absent on the macOS runner, because
+  // `npm ci` can exit 0 having never fetched the binary. Guarding that read
+  // would have skipped the floor on the ONE machine that publishes, which is
+  // precisely the silent failure this gate exists to stop.
+  //
+  // So nothing here is allowed to be forgiving. This runs on every platform:
+  // there is no bundle to find, so it throws before PlistBuddy is reached.
+  const dir = writeFeed();
+  assert.throws(() => floor.updateFloor(dir), /no \.app bundle under/);
+  const untouched = fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8');
+  assert.ok(!/minimumSystemVersion/.test(untouched),
+    'and it must not half-write the feed on its way out');
+});
+
+test('it never answers from a helper bundle inside the app', () => {
+  // The search stops at two levels because `<Name>.app/Contents/Frameworks/
+  // <Name> Helper.app` is a real bundle with a real plist, and a recursive
+  // walk could answer from one. Platform-independent: this is directory
+  // reading, not plist reading.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'floor-'));
+  const app = writeBuiltApp(dir);
+  fs.mkdirSync(path.join(app, 'Contents', 'Frameworks', 'Floor Test Helper.app', 'Contents'),
+    { recursive: true });
+  const found = floor.builtAppBundles(dir);
+  assert.deepStrictEqual(found, [app], `found ${JSON.stringify(found)}`);
+});
 
 test('and the derivation it uses by default is the real one', () => {
   // THE ONE THING LINUX CANNOT CHECK ANY OTHER WAY. On a Mac the test above
-  // proves this by running it; on Linux nothing calls electronMacFloor at
+  // proves this by running it; on Linux nothing calls builtAppMacFloor at
   // all, so deleting the default would leave every test here green while
   // `npm run dist:mac` wrote a feed with no floor in it — which is the
   // original bug, restored by a test that was meant to prevent it.
@@ -222,8 +271,8 @@ test('and the derivation it uses by default is the real one', () => {
   // Read off the function rather than the file, so it cannot drift with the
   // file's layout. Mutation-checked in the direction that matters: make
   // `readMacFloor` a plain parameter and this fails while the rest passes.
-  assert.match(String(floor.updateFloor), /readMacFloor = electronMacFloor/,
-    'updateFloor must still default to deriving the floor from Electron itself');
+  assert.match(String(floor.updateFloor), /readMacFloor = builtAppMacFloor/,
+    'updateFloor must still default to deriving the floor from the built app');
 });
 
 // ---- 5. AND SOMETHING ACTUALLY CALLS IT ----------------------------------

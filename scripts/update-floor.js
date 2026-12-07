@@ -51,13 +51,30 @@
 // marketing one. They are different numbers for the same floor.
 //
 // WHAT IS DERIVED AND WHAT CANNOT BE. The floor FOLLOWS ELECTRON and moves on
-// the next bump, so it is read from Electron's own Info.plist rather than
-// hardcoded beside a comment hoping somebody updates it. The macOS-to-Darwin
-// mapping is not derivable from anything on disk — it is a fact about Apple's
-// release history — so it is an explicit table, and an unknown major THROWS
-// rather than guessing. The arithmetic shortcut is a trap: Darwin was
-// macOS + 9 from 11 through 15, and macOS 26 is Darwin 25, so a formula would
-// silently produce 35 the day that floor moves.
+// the next bump, so it is read rather than hardcoded beside a comment hoping
+// somebody updates it. The macOS-to-Darwin mapping is not derivable from
+// anything on disk — it is a fact about Apple's release history — so it is an
+// explicit table, and an unknown major THROWS rather than guessing. The
+// arithmetic shortcut is a trap: Darwin was macOS + 9 from 11 through 15, and
+// macOS 26 is Darwin 25, so a formula would silently produce 35 the day that
+// floor moves.
+//
+// AND IT IS READ FROM THE APP THAT SHIPS, not from the electron dev
+// dependency beside it. That was the first thing this file tried and it took
+// down a release: `npm ci` can leave `node_modules/electron` with no `dist/`
+// and no `path.txt` while exiting 0 — the binary is fetched by a postinstall
+// that can be skipped or can fail quietly — and the macOS runner of
+// 47763722961 was in exactly that state. Nothing else noticed, because
+// electron-builder downloads its OWN Electron into a cache: the build ran,
+// the app was signed and notarized, and this step was the only thing in the
+// job that went looking for a file that was not there.
+//
+// The built bundle is a better source on its own merits, independent of that
+// failure. By the time this runs electron-builder has written
+// `dist/mac-universal/<Name>.app`, whose `LSMinimumSystemVersion` is the
+// floor that will be on the user's disk — the thing being shipped, rather
+// than something standing next to it. It also cannot be absent at this point,
+// and if it IS absent that is a failed build and this fails with it.
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -90,24 +107,78 @@ function darwinForMacOS(macosVersion) {
   return `${darwin}.0.0`;
 }
 
-// Electron's OWN declaration, so this tracks the dependency rather than a
-// note in a file. 45.6.1 reports 13.0.
+// Every .app the build left in `outDir`, one and two levels down.
 //
-// macOS ONLY, in both halves: the path is an app bundle that exists only in
-// the darwin Electron dist, and PlistBuddy is a macOS tool. On ubuntu the
-// existsSync below is what fires — the missing bundle, not a missing
-// PlistBuddy — and that is the shape of CI's own failure on run 47745163470.
-// It is also why this is injectable at `updateFloor` rather than guarded
-// here: a Mac that cannot read this really is broken, and must say so.
-function electronMacFloor(repoRoot) {
-  const plist = path.join(
-    repoRoot, 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'Info.plist'
-  );
-  if (!fs.existsSync(plist)) {
-    throw new Error(`update-floor: Electron's Info.plist is missing at ${plist}`);
+// TWO LEVELS IS DELIBERATE, AND IT IS A CEILING RATHER THAN A GUESS.
+// electron-builder writes `dist/mac-universal/<Name>.app`, and `dist/mac/` or
+// `dist/mac-arm64/` for the single-arch cases — a directory name that is
+// electron-builder's and has moved between versions, which is why this looks
+// rather than hardcoding it. The ceiling is what keeps it honest: the helper
+// bundles live at `<Name>.app/Contents/Frameworks/<Name> Helper.app`, carry
+// their own plists, and a recursive search would find them and could answer
+// from one. Nothing ever descends INTO a bundle.
+function builtAppBundles(outDir) {
+  const found = [];
+  const look = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.name.endsWith('.app')) { found.push(full); continue; }
+      if (depth > 0) look(full, depth - 1);
+    }
+  };
+  look(outDir, 1);
+  return found.sort();
+}
+
+// The floor THE SHIPPED APP DECLARES. macOS only, in both halves — an app
+// bundle read by PlistBuddy, which is a macOS tool — which is why
+// `updateFloor` makes this injectable rather than guarding it here: a Mac
+// that cannot read this really is broken and must say so, and the only
+// machine that publishes is a Mac.
+function builtAppMacFloor(outDir) {
+  const bundles = builtAppBundles(outDir);
+  if (!bundles.length) {
+    throw new Error(
+      `update-floor: no .app bundle under ${outDir}. This step runs AFTER `
+      + 'electron-builder, so a missing app means the build did not produce one. '
+      + 'That is a failed build, not a reason to publish a feed with no floor.'
+    );
   }
-  return execFileSync('/usr/libexec/PlistBuddy',
-    ['-c', 'Print :LSMinimumSystemVersion', plist], { encoding: 'utf8' }).trim();
+
+  // EVERY BUNDLE IS READ AND THEY MUST AGREE. One universal build leaves one
+  // app and this is a formality; a directory holding two would otherwise be
+  // answered from whichever sorted first, confidently.
+  const byFloor = new Map();
+  for (const app of bundles) {
+    const plist = path.join(app, 'Contents', 'Info.plist');
+    if (!fs.existsSync(plist)) {
+      throw new Error(`update-floor: ${app} has no Contents/Info.plist`);
+    }
+    let value;
+    try {
+      value = execFileSync('/usr/libexec/PlistBuddy',
+        ['-c', 'Print :LSMinimumSystemVersion', plist], { encoding: 'utf8' }).trim();
+    } catch (err) {
+      throw new Error(
+        `update-floor: could not read LSMinimumSystemVersion from ${plist}. `
+        + 'An app bundle that does not declare a floor cannot be gated — '
+        + `${err.message}`
+      );
+    }
+    byFloor.set(value, [...(byFloor.get(value) || []), path.basename(app)]);
+  }
+
+  if (byFloor.size > 1) {
+    const seen = [...byFloor].map(([v, apps]) => `${v} (${apps.join(', ')})`).join('; ');
+    throw new Error(
+      `update-floor: the bundles under ${outDir} declare different floors — ${seen}. `
+      + 'One feed cannot gate two of them; build them separately.'
+    );
+  }
+  return [...byFloor.keys()][0];
 }
 
 // SURGICAL, NOT A RE-SERIALISE. Loading the yml and dumping it back would
@@ -143,29 +214,35 @@ function verifyFloor(ymlText, expected) {
 
 // `readMacFloor` IS INJECTABLE FOR ONE REASON: the derivation is the only
 // part of this file that needs a Mac, and the test suite runs on ubuntu.
-// Reading Electron's floor means reading `Electron.app/Contents/Info.plist`
-// with PlistBuddy — a macOS app bundle, read by a macOS tool — and on Linux
-// `node_modules/electron/dist` has no bundle at all. Everything else here
-// (inject, verify, write) is plain text work that any platform can prove, so
+// Reading the floor means reading an app bundle's Info.plist with PlistBuddy
+// — a macOS layout, read by a macOS tool. Everything else here (find, inject,
+// verify, write) is plain text work that any platform can prove, so
 // `test/update-floor.test.js` substitutes the derivation and drives the rest
 // end to end, and runs it undisturbed on a Mac.
+//
+// IT TAKES THE OUTPUT DIRECTORY, not the repo root: the floor now comes from
+// the app electron-builder just wrote into it, which is the same directory
+// the feed is in.
 //
 // The APP_TAG lesson applies, the same way it does to telemetry's `packaged`:
 // on a Mac the default and an injection agree, so the Mac test deliberately
 // passes NOTHING, and a third test reads the default off this function —
 // delete it and Linux would stay green while `npm run dist:mac` wrote no
 // floor at all.
-function updateFloor(outDir, { readMacFloor = electronMacFloor } = {}) {
+function updateFloor(outDir, { readMacFloor = builtAppMacFloor } = {}) {
   const repoRoot = path.join(__dirname, '..');
   const dir = outDir || path.join(repoRoot, 'dist');
   const feed = path.join(dir, 'latest-mac.yml');
-  // Windows-only runs have no mac feed, and that is not a failure.
+  // Windows-only runs have no mac feed, and that is not a failure. This is
+  // the ONLY thing here that is allowed to decline quietly, and it is checked
+  // before the bundle is looked for — a Windows job has no app to find and
+  // nothing to gate, while a mac job with a feed and no app is a broken build.
   if (!fs.existsSync(feed)) {
     console.log('  • update-floor: no latest-mac.yml here — nothing to gate');
     return null;
   }
 
-  const macFloor = readMacFloor(repoRoot);
+  const macFloor = readMacFloor(dir);
   const darwinFloor = darwinForMacOS(macFloor);
   const before = fs.readFileSync(feed, 'utf8');
   const after = injectFloor(before, darwinFloor);
@@ -173,7 +250,7 @@ function updateFloor(outDir, { readMacFloor = electronMacFloor } = {}) {
   fs.writeFileSync(feed, after);
 
   console.log(
-    `  • update-floor: Electron declares macOS ${macFloor}; wrote `
+    `  • update-floor: the built app declares macOS ${macFloor}; wrote `
     + `minimumSystemVersion: ${darwinFloor} (Darwin) into latest-mac.yml`
   );
   console.log(
@@ -197,7 +274,8 @@ if (require.main === module) {
 
 exports.updateFloor = updateFloor;
 exports.darwinForMacOS = darwinForMacOS;
-exports.electronMacFloor = electronMacFloor;
+exports.builtAppMacFloor = builtAppMacFloor;
+exports.builtAppBundles = builtAppBundles;
 exports.injectFloor = injectFloor;
 exports.verifyFloor = verifyFloor;
 exports.DARWIN_BY_MACOS = DARWIN_BY_MACOS;
